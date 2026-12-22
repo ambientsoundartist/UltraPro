@@ -15,11 +15,13 @@ private:
     UltraProteusAudioProcessor& processor;
 
     juce::ComboBox cubeBox;
-    juce::Slider freqSlider, morphSlider, t2Slider, driveSlider, mixSlider, lfoSlider, gainSlider;
+    juce::Slider freqSlider, morphSlider, t2Slider, levelSlider, driveSlider, mixSlider, lfoSlider, gainSlider;
+    juce::ToggleButton reverseBtn { "Filter Reverse" };
     juce::TextButton loadWavBtn { "Load WAV Sample" };
 
     std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment> cubeAtt;
-    std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> freqAtt, morphAtt, t2Att, driveAtt, mixAtt, lfoAtt, gainAtt;
+    std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> freqAtt, morphAtt, t2Att, levelAtt, driveAtt, mixAtt, lfoAtt, gainAtt;
+    std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> reverseAtt;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(UltraProteusAudioProcessorEditor)
 };

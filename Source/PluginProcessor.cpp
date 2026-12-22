@@ -9,12 +9,14 @@ UltraProteusAudioProcessor::UltraProteusAudioProcessor()
 }
 
 void UltraProteusAudioProcessor::initDefaultPatchCordsAndFGs() {
-    // Classic Morpheus/UltraProteus starter routing:
-    // FG1 sweeps Z-Plane Morph, LFO1 wobbles Frequency, ModWheel adds Transform 2
-    modMatrix.cords[0] = { up94::ModSource::FunctionGen1, up94::ModDest::FilterMorph, 0.75f };
-    modMatrix.cords[1] = { up94::ModSource::LFO1,         up94::ModDest::FilterFreq,  0.12f };
-    modMatrix.cords[2] = { up94::ModSource::ModWheel,     up94::ModDest::FilterTransform2, 1.0f };
-    modMatrix.cords[3] = { up94::ModSource::FunctionGen2, up94::ModDest::FilterFreq,  0.35f };
+    // Classic UltraProteus routing respecting Note-On vs Realtime hardware rules:
+    // Realtime: FG1 + LFO1 modulate Z-Plane Morph Offset continuously
+    // Note-On:  KeyTrack + Velocity latch Filter Freq (Transform 1), ModWheel latches Transform 2
+    modMatrix.cords[0] = { up94::ModSource::FunctionGen1, up94::ModDest::FilterMorph,      0.75f };
+    modMatrix.cords[1] = { up94::ModSource::LFO1,         up94::ModDest::FilterMorph,      0.16f };
+    modMatrix.cords[2] = { up94::ModSource::KeyTrack,     up94::ModDest::FilterFreq,       0.35f };
+    modMatrix.cords[3] = { up94::ModSource::Velocity,     up94::ModDest::FilterFreq,       0.20f };
+    modMatrix.cords[4] = { up94::ModSource::ModWheel,     up94::ModDest::FilterTransform2, 1.0f  };
 
     // FG1: 8-stage morph sweep with conditional loop while gate is held
     defaultFG1[0] = { 0.85f, 0.12f, up94::FGShape::Exp1, up94::FGJumpCondition::None, 0, 64, 0 };
@@ -39,13 +41,15 @@ void UltraProteusAudioProcessor::initDefaultPatchCordsAndFGs() {
 
 juce::AudioProcessorValueTreeState::ParameterLayout UltraProteusAudioProcessor::createParams() {
     std::vector<std::unique_ptr<juce::RangedAudioParameter>> p;
-    p.push_back(std::make_unique<juce::AudioParameterInt>("cubeIndex", "Z-Plane Cube", 0, 4, 1));
-    p.push_back(std::make_unique<juce::AudioParameterFloat>("freq", "Frequency", 0.0f, 1.0f, 0.45f));
-    p.push_back(std::make_unique<juce::AudioParameterFloat>("morph", "Morph", 0.0f, 1.0f, 0.20f));
-    p.push_back(std::make_unique<juce::AudioParameterFloat>("transform2", "Transform 2", 0.0f, 1.0f, 0.0f));
+    p.push_back(std::make_unique<juce::AudioParameterInt>("cubeIndex", "Z-Plane Cube", 0, 11, 1));
+    p.push_back(std::make_unique<juce::AudioParameterFloat>("freq", "Frequency (Note-On)", 0.0f, 1.0f, 0.45f));
+    p.push_back(std::make_unique<juce::AudioParameterFloat>("morph", "Morph (Realtime)", 0.0f, 1.0f, 0.20f));
+    p.push_back(std::make_unique<juce::AudioParameterFloat>("transform2", "Transform 2 (Note-On)", 0.0f, 1.0f, 0.0f));
+    p.push_back(std::make_unique<juce::AudioParameterFloat>("filterLevel", "Filter Level (Note-On)", 0.0f, 1.5f, 1.0f));
+    p.push_back(std::make_unique<juce::AudioParameterBool>("filterReverse", "Filter Reverse", false));
     p.push_back(std::make_unique<juce::AudioParameterFloat>("drive", "Filter Drive", 0.25f, 3.0f, 1.0f));
     p.push_back(std::make_unique<juce::AudioParameterFloat>("layerMix", "Layer Mix", 0.0f, 1.0f, 0.4f));
-    p.push_back(std::make_unique<juce::AudioParameterFloat>("lfo1Rate", "LFO 1 Rate", 0.05f, 18.0f, 1.6f));
+    p.push_back(std::make_unique<juce::AudioParameterFloat>("lfo1Rate", "LFO 1 Rate", 0.05f, 25.0f, 1.6f));
     p.push_back(std::make_unique<juce::AudioParameterFloat>("gain", "Master Gain", 0.0f, 1.0f, 0.25f));
     return { p.begin(), p.end() };
 }
@@ -74,18 +78,20 @@ void UltraProteusAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer, 
     buffer.clear();
 
     up94::VoiceParams vp;
-    vp.cubeIndex  = static_cast<int>(apvts.getRawParameterValue("cubeIndex")->load());
-    vp.cube       = cubeLibrary.getCube(vp.cubeIndex);
-    vp.freq       = apvts.getRawParameterValue("freq")->load();
-    vp.morph      = apvts.getRawParameterValue("morph")->load();
-    vp.transform2 = apvts.getRawParameterValue("transform2")->load();
-    vp.drive      = apvts.getRawParameterValue("drive")->load();
-    vp.layerMix   = apvts.getRawParameterValue("layerMix")->load();
-    vp.lfo1RateHz = apvts.getRawParameterValue("lfo1Rate")->load();
-    vp.masterGain = apvts.getRawParameterValue("gain")->load();
-    vp.modMatrix  = &modMatrix;
-    vp.fg1Segs    = defaultFG1;
-    vp.fg2Segs    = defaultFG2;
+    vp.cubeIndex     = static_cast<int>(apvts.getRawParameterValue("cubeIndex")->load());
+    vp.cube          = cubeLibrary.getCube(vp.cubeIndex);
+    vp.freq          = apvts.getRawParameterValue("freq")->load();
+    vp.morph         = apvts.getRawParameterValue("morph")->load();
+    vp.transform2    = apvts.getRawParameterValue("transform2")->load();
+    vp.filterLevel   = apvts.getRawParameterValue("filterLevel")->load();
+    vp.filterReverse = apvts.getRawParameterValue("filterReverse")->load() > 0.5f;
+    vp.drive         = apvts.getRawParameterValue("drive")->load();
+    vp.layerMix      = apvts.getRawParameterValue("layerMix")->load();
+    vp.lfo1RateHz    = apvts.getRawParameterValue("lfo1Rate")->load();
+    vp.masterGain    = apvts.getRawParameterValue("gain")->load();
+    vp.modMatrix     = &modMatrix;
+    vp.fg1Segs       = defaultFG1;
+    vp.fg2Segs       = defaultFG2;
     if (!userSampleData.empty()) {
         vp.primaryWave = static_cast<int>(up94::SampleOscillator::WaveType::UserSample);
     }
@@ -95,7 +101,7 @@ void UltraProteusAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer, 
         if (m.isNoteOn()) {
             auto& v = voices[nextVoiceIndex];
             nextVoiceIndex = (nextVoiceIndex + 1) % kMaxVoices;
-            v.noteOn(m.getNoteNumber(), m.getFloatVelocity(), vp);
+            v.noteOn(m.getNoteNumber(), m.getFloatVelocity(), vp, modWheel, pitchBend);
         } else if (m.isNoteOff()) {
             for (auto& v : voices) {
                 if (v.isActive() && v.getNote() == m.getNoteNumber()) v.noteOff();

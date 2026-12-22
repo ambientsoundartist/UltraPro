@@ -8,9 +8,11 @@
 namespace up94 {
 
 struct VoiceParams {
-    float freq = 0.5f;
-    float morph = 0.0f;
-    float transform2 = 0.0f;
+    float freq = 0.5f;          // Note-On: Frequency Tracking (Transform 1)
+    float morph = 0.0f;         // Realtime: Morph Offset (sole continuous filter mod axis)
+    float transform2 = 0.0f;    // Note-On: Transform 2
+    float filterLevel = 1.0f;   // Note-On: Filter Level
+    bool filterReverse = false; // Note-On: flips Morph, FreqTrk, and Transform 2
     float drive = 1.0f;
     float layerMix = 0.5f;
     float lfo1RateHz = 1.8f;
@@ -40,7 +42,7 @@ public:
         osc2.setUserSample(data);
     }
 
-    void noteOn(int midiNote, float vel01, const VoiceParams& vp) noexcept {
+    void noteOn(int midiNote, float vel01, const VoiceParams& vp, float modWheel = 0.0f, float pitchBend = 0.0f) noexcept {
         active = true;
         note = midiNote;
         velocity = vel01;
@@ -49,8 +51,32 @@ public:
         lfoPhase = 0.0;
         osc1.noteOn(static_cast<float>(midiNote), static_cast<SampleOscillator::WaveType>(vp.primaryWave));
         osc2.noteOn(static_cast<float>(midiNote) - 0.07f, static_cast<SampleOscillator::WaveType>(vp.secondaryWave));
+
+        // UltraProteus hardware rule (FI434 Rev. A):
+        // Latch Note-On filter parameters (FreqTrk, Transform 2, Filter Level, Reverse)
+        ModSourcesState noteOnState;
+        noteOnState.velocity = velocity;
+        noteOnState.keyTrack = (static_cast<float>(note) - 60.0f) / 60.0f;
+        noteOnState.modWheel = modWheel;
+        noteOnState.pitchWheel = pitchBend;
+
+        float freqMod = 0.0f;
+        float t2Mod = 0.0f;
+        if (vp.modMatrix != nullptr) {
+            freqMod = vp.modMatrix->sumFor(ModDest::FilterFreq, noteOnState);
+            t2Mod   = vp.modMatrix->sumFor(ModDest::FilterTransform2, noteOnState);
+        }
+
+        latchedFreq = std::clamp(vp.freq + freqMod, 0.0f, 1.0f);
+        latchedTransform2 = std::clamp(vp.transform2 + t2Mod, 0.0f, 1.0f);
+        latchedFilterLevel = std::clamp(vp.filterLevel, 0.0f, 1.5f);
+        latchedReverse = vp.filterReverse;
+
         filter.reset();
         filter.setCube(vp.cube);
+        filter.setNoteOnParameters(latchedFreq, latchedTransform2, latchedFilterLevel, latchedReverse);
+        filter.setMorphRealtime(vp.morph);
+
         for (int i = 0; i < 8; ++i) {
             fg1.setSegment(i, vp.fg1Segs[i]);
             fg2.setSegment(i, vp.fg2Segs[i]);
@@ -94,11 +120,12 @@ public:
         st.modWheel = modWheel;
         st.pitchWheel = pitchBend;
 
-        float freqMod = 0.0f, morphMod = 0.0f, t2Mod = 0.0f, pitchMod = pitchBend * 2.0f;
+        // STRICT HARDWARE RULE: Only Morph is modulated continuously in real time.
+        // Freq (Transform 1), Transform 2, Filter Level, and Reverse remain latched from Note-On.
+        float morphMod = 0.0f;
+        float pitchMod = pitchBend * 2.0f;
         if (vp.modMatrix != nullptr) {
-            freqMod  = vp.modMatrix->sumFor(ModDest::FilterFreq, st);
             morphMod = vp.modMatrix->sumFor(ModDest::FilterMorph, st);
-            t2Mod    = vp.modMatrix->sumFor(ModDest::FilterTransform2, st);
             pitchMod += vp.modMatrix->sumFor(ModDest::Pitch, st);
         }
 
@@ -108,7 +135,7 @@ public:
 
         filter.setCube(vp.cube);
         filter.setDrive(vp.drive);
-        filter.setCoordinates(vp.freq + freqMod, vp.morph + morphMod, vp.transform2 + t2Mod);
+        filter.setMorphRealtime(vp.morph + morphMod);
         return filter.processSample(mixed) * ampEnv * velocity * vp.masterGain;
     }
 
@@ -120,6 +147,12 @@ private:
     float velocity = 1.0f;
     float ampEnv = 0.0f;
     double lfoPhase = 0.0;
+
+    // Latched Note-On filter state
+    float latchedFreq = 0.5f;
+    float latchedTransform2 = 0.0f;
+    float latchedFilterLevel = 1.0f;
+    bool latchedReverse = false;
 
     SampleOscillator osc1, osc2;
     ZPlaneFilter filter;
