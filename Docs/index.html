@@ -1,0 +1,1615 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>E-mu UltraProteus Z-Plane Synth (Web Audio)</title>
+<style>
+  :root {
+    --chassis: #17191d;
+    --panel: #202329;
+    --panel-hi: #272b33;
+    --border: #323742;
+    --lcd-bg: #082319;
+    --lcd-grid: #113a2a;
+    --lcd-fg: #58f2a2;
+    --lcd-dim: #2b8f5e;
+    --amber: #f5b942;
+    --cyan: #48d1ff;
+    --text: #e6eaef;
+    --muted: #8f98a6;
+    --danger: #ff6b6b;
+  }
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0; padding: 0;
+    background: var(--chassis);
+    color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, Roboto, sans-serif;
+    line-height: 1.35;
+    -webkit-font-smoothing: antialiased;
+  }
+  .rack {
+    max-width: 1120px;
+    margin: 0 auto;
+    padding: 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+  /* Header / LCD Bar */
+  .topbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    background: linear-gradient(180deg, #23272f 0%, #1b1e24 100%);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 10px 14px;
+    box-shadow: inset 0 1px 0 rgba(255,255,255,0.06);
+  }
+  .brand {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+  .brand h1 {
+    margin: 0;
+    font-size: 16px;
+    letter-spacing: 0.08em;
+    font-weight: 800;
+    color: #fff;
+  }
+  .brand h1 span { color: var(--lcd-fg); }
+  .brand small {
+    color: var(--muted);
+    font-size: 11px;
+    letter-spacing: 0.04em;
+  }
+  .lcd-strip {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    background: var(--lcd-bg);
+    border: 2px solid #0e3828;
+    border-radius: 6px;
+    padding: 6px 10px;
+    box-shadow: inset 0 2px 8px rgba(0,0,0,0.65);
+    font-family: "Courier New", ui-monospace, monospace;
+    color: var(--lcd-fg);
+    font-size: 12px;
+  }
+  .lcd-strip select, .btn {
+    font-family: inherit;
+    font-size: 12px;
+    border-radius: 5px;
+    cursor: pointer;
+    transition: all 0.12s ease;
+  }
+  .lcd-select {
+    background: #0d3324;
+    color: var(--lcd-fg);
+    border: 1px solid var(--lcd-dim);
+    padding: 4px 8px;
+    font-weight: 700;
+  }
+  .btn {
+    background: var(--panel-hi);
+    color: var(--text);
+    border: 1px solid var(--border);
+    padding: 6px 10px;
+    font-weight: 600;
+  }
+  .btn:hover { border-color: var(--lcd-fg); color: #fff; }
+  .btn.active {
+    background: #10422e;
+    border-color: var(--lcd-fg);
+    color: var(--lcd-fg);
+    box-shadow: 0 0 10px rgba(88,242,162,0.2);
+  }
+  .btn.amber.active {
+    background: #423110;
+    border-color: var(--amber);
+    color: var(--amber);
+  }
+  .top-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+  }
+
+  /* Grid Layout */
+  .grid-main {
+    display: grid;
+    grid-template-columns: 1.25fr 1fr;
+    gap: 10px;
+  }
+  @media (max-width: 860px) {
+    .grid-main { grid-template-columns: 1fr; }
+  }
+  .card {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+  .card-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    border-bottom: 1px solid rgba(255,255,255,0.06);
+    padding-bottom: 6px;
+  }
+  .card-title {
+    font-size: 11px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.1em;
+    color: var(--muted);
+  }
+  .badge {
+    font-family: ui-monospace, monospace;
+    font-size: 10px;
+    padding: 2px 6px;
+    border-radius: 4px;
+    background: #102a20;
+    color: var(--lcd-fg);
+    border: 1px solid #1d5740;
+  }
+
+  /* Canvas Screens */
+  .screen-wrap {
+    position: relative;
+    width: 100%;
+    background: var(--lcd-bg);
+    border: 2px solid #0e3828;
+    border-radius: 6px;
+    overflow: hidden;
+    box-shadow: inset 0 2px 10px rgba(0,0,0,0.7);
+  }
+  .screen-wrap canvas {
+    display: block;
+    width: 100%;
+    height: auto;
+  }
+  #filterCanvas { height: 170px; cursor: crosshair; }
+  #scopeCanvas { height: 58px; }
+  #fgCanvas { height: 150px; cursor: pointer; }
+
+  /* Controls */
+  .controls-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(115px, 1fr));
+    gap: 8px;
+  }
+  .ctrl {
+    background: #191c22;
+    border: 1px solid #2b303a;
+    border-radius: 6px;
+    padding: 7px 8px;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+  .ctrl-top {
+    display: flex;
+    justify-content: space-between;
+    font-size: 10px;
+    font-weight: 700;
+    text-transform: uppercase;
+    color: var(--muted);
+    letter-spacing: 0.05em;
+  }
+  .ctrl-val {
+    font-family: ui-monospace, monospace;
+    color: var(--lcd-fg);
+  }
+  .ctrl-val.amber { color: var(--amber); }
+  .ctrl-val.cyan { color: var(--cyan); }
+  input[type="range"] {
+    width: 100%;
+    accent-color: var(--lcd-fg);
+    cursor: pointer;
+    height: 16px;
+    margin: 0;
+  }
+  input[type="range"].amber { accent-color: var(--amber); }
+  input[type="range"].cyan { accent-color: var(--cyan); }
+  select.dark-sel {
+    background: #14171c;
+    color: var(--text);
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    padding: 4px 6px;
+    font-size: 11px;
+    width: 100%;
+  }
+
+  /* Function Generator Tabs & Segment Strip */
+  .tabs {
+    display: flex;
+    gap: 4px;
+  }
+  .seg-strip {
+    display: grid;
+    grid-template-columns: repeat(8, 1fr);
+    gap: 4px;
+  }
+  .seg-btn {
+    background: #181b20;
+    border: 1px solid #2d323d;
+    border-radius: 4px;
+    color: var(--muted);
+    font-family: ui-monospace, monospace;
+    font-size: 10px;
+    padding: 4px 0;
+    cursor: pointer;
+    text-align: center;
+  }
+  .seg-btn.selected {
+    border-color: var(--amber);
+    color: var(--amber);
+    background: #2c2414;
+  }
+  .seg-btn.playing {
+    box-shadow: inset 0 0 0 1px var(--lcd-fg);
+    color: var(--lcd-fg);
+  }
+  .fg-editor-row {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(105px, 1fr));
+    gap: 6px;
+  }
+
+  /* Mod Matrix */
+  .mod-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(175px, 1fr));
+    gap: 8px;
+  }
+
+  /* Keyboard */
+  .keyboard-card {
+    background: #14161a;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 10px 12px 12px;
+  }
+  .kb-top {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 8px;
+  }
+  .piano-wrap {
+    position: relative;
+    width: 100%;
+    height: 112px;
+    user-select: none;
+    touch-action: none;
+    overflow: hidden;
+    border-radius: 6px;
+    border: 1px solid #000;
+  }
+  .white-keys {
+    display: flex;
+    width: 100%;
+    height: 100%;
+  }
+  .key-white {
+    flex: 1;
+    background: linear-gradient(180deg, #f3f5f7 0%, #dcdfe4 92%, #b8bec7 100%);
+    border-right: 1px solid #7d8590;
+    position: relative;
+    cursor: pointer;
+    display: flex;
+    align-items: flex-end;
+    justify-content: center;
+    padding-bottom: 6px;
+    font-size: 9px;
+    font-family: ui-monospace, monospace;
+    color: #5a6270;
+    font-weight: 700;
+  }
+  .key-white:last-child { border-right: none; }
+  .key-white.active {
+    background: linear-gradient(180deg, #98f7c5 0%, #58f2a2 100%);
+    color: #062116;
+  }
+  .key-black {
+    position: absolute;
+    top: 0;
+    height: 62%;
+    background: linear-gradient(180deg, #2a2f38 0%, #101216 92%);
+    border: 1px solid #050608;
+    border-radius: 0 0 4px 4px;
+    z-index: 3;
+    cursor: pointer;
+    box-shadow: 0 3px 6px rgba(0,0,0,0.55);
+  }
+  .key-black.active {
+    background: linear-gradient(180deg, #42c985 0%, #1e8f58 100%);
+  }
+
+  .status-line {
+    font-size: 11px;
+    color: var(--muted);
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  .hidden-input { display: none; }
+</style>
+</head>
+<body>
+<div class="rack">
+  <!-- TOP RACK BAR -->
+  <header class="topbar">
+    <div class="brand">
+      <h1>E-MU <span>ULTRAPROTEUS</span> Z-PLANE</h1>
+      <small>1994-Inspired 14-Pole Filter Cube &amp; Dual 8-Segment Function Generator (Web Audio)</small>
+    </div>
+
+    <div class="lcd-strip">
+      <span>CUBE:</span>
+      <select id="cubeSelect" class="lcd-select" aria-label="Z-Plane Filter Cube"></select>
+      <span id="voiceCount">VOICES: 0/8</span>
+    </div>
+
+    <div class="top-actions">
+      <button id="auditionBtn" class="btn" title="Play a sustained chord to hear the Z-Plane morph">▶ Audition Chord</button>
+      <button id="arpBtn" class="btn" title="Toggle rhythmic Z-Plane arpeggiator">Arp</button>
+      <button id="holdBtn" class="btn amber" title="Hold played notes">Hold</button>
+      <button id="loadWavBtn" class="btn" title="Load your own WAV/MP3 sample into Oscillator 1">Load Sample</button>
+      <input id="wavInput" class="hidden-input" type="file" accept="audio/*" />
+    </div>
+  </header>
+
+  <!-- MAIN PANELS -->
+  <div class="grid-main">
+    <!-- LEFT: Z-PLANE 14-POLE FILTER CUBE -->
+    <section class="card">
+      <div class="card-head">
+        <span class="card-title">14-Pole Z-Plane 3D Filter Cube (7 Cascaded Biquads)</span>
+        <span id="cubeCatBadge" class="badge">VOCAL</span>
+      </div>
+
+      <div class="screen-wrap">
+        <canvas id="filterCanvas" width="640" height="170"></canvas>
+      </div>
+
+      <div class="controls-grid">
+        <div class="ctrl">
+          <div class="ctrl-top"><span>Frequency (X)</span><span id="valFreq" class="ctrl-val">0.48</span></div>
+          <input id="slFreq" type="range" min="0" max="1" step="0.005" value="0.48" />
+        </div>
+        <div class="ctrl">
+          <div class="ctrl-top"><span>Morph (Y)</span><span id="valMorph" class="ctrl-val amber">0.25</span></div>
+          <input id="slMorph" class="amber" type="range" min="0" max="1" step="0.005" value="0.25" />
+        </div>
+        <div class="ctrl">
+          <div class="ctrl-top"><span>Transform 2 (Z)</span><span id="valT2" class="ctrl-val cyan">0.00</span></div>
+          <input id="slT2" class="cyan" type="range" min="0" max="1" step="0.005" value="0.0" />
+        </div>
+        <div class="ctrl">
+          <div class="ctrl-top"><span>Filter Drive</span><span id="valDrive" class="ctrl-val">1.10x</span></div>
+          <input id="slDrive" type="range" min="0.25" max="3.0" step="0.01" value="1.1" />
+        </div>
+      </div>
+
+      <div class="controls-grid">
+        <div class="ctrl">
+          <div class="ctrl-top"><span>Osc 1 Wave</span><span id="sampleBadge" class="ctrl-val"></span></div>
+          <select id="osc1Wave" class="dark-sel">
+            <option value="sawtooth" selected>Sawtooth</option>
+            <option value="square">Pulse / Square</option>
+            <option value="triangle">Triangle</option>
+            <option value="sine">Sine</option>
+            <option value="sample">User Sample</option>
+          </select>
+        </div>
+        <div class="ctrl">
+          <div class="ctrl-top"><span>Osc 2 Wave</span></div>
+          <select id="osc2Wave" class="dark-sel">
+            <option value="sawtooth">Sawtooth</option>
+            <option value="square" selected>Pulse / Square</option>
+            <option value="triangle">Triangle</option>
+            <option value="sine">Sine</option>
+          </select>
+        </div>
+        <div class="ctrl">
+          <div class="ctrl-top"><span>Layer Mix</span><span id="valMix" class="ctrl-val">0.42</span></div>
+          <input id="slMix" type="range" min="0" max="1" step="0.01" value="0.42" />
+        </div>
+        <div class="ctrl">
+          <div class="ctrl-top"><span>Detune (ct)</span><span id="valDetune" class="ctrl-val">8</span></div>
+          <input id="slDetune" type="range" min="0" max="40" step="1" value="8" />
+        </div>
+        <div class="ctrl">
+          <div class="ctrl-top"><span>Master Gain</span><span id="valGain" class="ctrl-val">0.55</span></div>
+          <input id="slGain" type="range" min="0" max="1" step="0.01" value="0.55" />
+        </div>
+      </div>
+
+      <div class="screen-wrap">
+        <canvas id="scopeCanvas" width="640" height="58"></canvas>
+      </div>
+    </section>
+
+    <!-- RIGHT: DUAL 8-SEGMENT FUNCTION GENERATORS + MOD MATRIX -->
+    <section class="card">
+      <div class="card-head">
+        <span class="card-title">Dual 8-Segment Function Generators</span>
+        <div class="tabs">
+          <button id="tabFG1" class="btn amber active">FG 1 (Morph)</button>
+          <button id="tabFG2" class="btn amber">FG 2 (Freq)</button>
+        </div>
+      </div>
+
+      <div class="screen-wrap">
+        <canvas id="fgCanvas" width="480" height="150"></canvas>
+      </div>
+
+      <div id="segStrip" class="seg-strip"></div>
+
+      <div class="fg-editor-row">
+        <div class="ctrl">
+          <div class="ctrl-top"><span>Seg <span id="fgSegIdxLabel">1</span> Level</span><span id="valFgLevel" class="ctrl-val amber">0.85</span></div>
+          <input id="slFgLevel" class="amber" type="range" min="-1" max="1" step="0.01" value="0.85" />
+        </div>
+        <div class="ctrl">
+          <div class="ctrl-top"><span>Time (s)</span><span id="valFgTime" class="ctrl-val amber">0.18</span></div>
+          <input id="slFgTime" class="amber" type="range" min="0.02" max="2.0" step="0.01" value="0.18" />
+        </div>
+        <div class="ctrl">
+          <div class="ctrl-top"><span>Shape</span></div>
+          <select id="selFgShape" class="dark-sel">
+            <option value="linear">Linear</option>
+            <option value="exp1">Exp 1</option>
+            <option value="exp2">Exp 2</option>
+            <option value="log1">Log 1</option>
+            <option value="log2">Log 2</option>
+            <option value="scurve">S-Curve</option>
+            <option value="step">Step / Hold</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="fg-editor-row">
+        <div class="ctrl">
+          <div class="ctrl-top"><span>Jump Cond</span></div>
+          <select id="selFgJump" class="dark-sel">
+            <option value="none">None (Advance)</option>
+            <option value="always">Always Jump</option>
+            <option value="vel_lt">If Velocity &lt; Thr</option>
+            <option value="vel_gt">If Velocity &gt; Thr</option>
+            <option value="gate_held">If Gate Held (Loop)</option>
+            <option value="gate_rel">If Gate Released</option>
+          </select>
+        </div>
+        <div class="ctrl">
+          <div class="ctrl-top"><span>Jump Target</span></div>
+          <select id="selFgTarget" class="dark-sel">
+            <option value="0">Segment 1</option>
+            <option value="1">Segment 2</option>
+            <option value="2">Segment 3</option>
+            <option value="3">Segment 4</option>
+            <option value="4">Segment 5</option>
+            <option value="5">Segment 6</option>
+            <option value="6">Segment 7</option>
+            <option value="7">Segment 8</option>
+          </select>
+        </div>
+        <div class="ctrl">
+          <div class="ctrl-top"><span>Threshold</span><span id="valFgThr" class="ctrl-val">84</span></div>
+          <input id="slFgThr" type="range" min="1" max="127" step="1" value="84" />
+        </div>
+      </div>
+
+      <div class="card-head" style="margin-top: 2px;">
+        <span class="card-title">PatchCord Modulation Matrix</span>
+        <span class="badge">LIVE</span>
+      </div>
+
+      <div class="mod-grid">
+        <div class="ctrl">
+          <div class="ctrl-top"><span>FG1 → Morph</span><span id="valModFg1" class="ctrl-val amber">+0.75</span></div>
+          <input id="slModFg1" class="amber" type="range" min="-1" max="1" step="0.01" value="0.75" />
+        </div>
+        <div class="ctrl">
+          <div class="ctrl-top"><span>FG2 → Freq</span><span id="valModFg2" class="ctrl-val">+0.35</span></div>
+          <input id="slModFg2" type="range" min="-1" max="1" step="0.01" value="0.35" />
+        </div>
+        <div class="ctrl">
+          <div class="ctrl-top"><span>LFO1 Rate (Hz)</span><span id="valLfoRate" class="ctrl-val cyan">1.60</span></div>
+          <input id="slLfoRate" class="cyan" type="range" min="0.05" max="14" step="0.05" value="1.6" />
+        </div>
+        <div class="ctrl">
+          <div class="ctrl-top"><span>LFO1 → Freq</span><span id="valModLfo" class="ctrl-val cyan">+0.14</span></div>
+          <input id="slModLfo" class="cyan" type="range" min="-0.6" max="0.6" step="0.01" value="0.14" />
+        </div>
+        <div class="ctrl">
+          <div class="ctrl-top"><span>ModWheel (Z/T2)</span><span id="valModWheel" class="ctrl-val cyan">0.00</span></div>
+          <input id="slModWheel" class="cyan" type="range" min="0" max="1" step="0.01" value="0" />
+        </div>
+        <div class="ctrl">
+          <div class="ctrl-top"><span>Note Velocity</span><span id="valVel" class="ctrl-val">100</span></div>
+          <input id="slVel" type="range" min="1" max="127" step="1" value="100" />
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <!-- PLAYABLE KEYBOARD -->
+  <section class="keyboard-card">
+    <div class="kb-top">
+      <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+        <span class="card-title">Playable Keyboard</span>
+        <span style="font-size:11px;color:var(--muted);">Keys: A W S E D F T G Y H U J K · Click/Drag Z-Plane LCD to morph X/Y</span>
+      </div>
+      <div style="display:flex;align-items:center;gap:6px;">
+        <button id="octDownBtn" class="btn">Oct -</button>
+        <span id="octLabel" class="badge">OCT 3</span>
+        <button id="octUpBtn" class="btn">Oct +</button>
+        <button id="panicBtn" class="btn">All Notes Off</button>
+      </div>
+    </div>
+    <div id="pianoWrap" class="piano-wrap"></div>
+  </section>
+
+  <div class="status-line">
+    <span id="statusText">Click "Audition Chord" or press any key to initialize Web Audio.</span>
+    <span>Starter clean-room cubes (no copyrighted E-mu ROM data bundled).</span>
+  </div>
+</div>
+
+<script>
+(() => {
+  'use strict';
+
+  // --- 1. Z-PLANE 2x2x2 FILTER CUBES (7 cascaded biquad stages per corner) ---
+  // Corner index: [transform2:4][morph:2][freq:1]
+  // Each stage: { type: 'lowpass'|'bandpass'|'notch'|'peaking'|'allpass', f, q, g }
+  const makeStage = (type, f, q, g = 0) => ({ type, f, q, g });
+
+  const CUBES = [
+    {
+      name: 'U01 BrickWalLP',
+      category: 'STANDARD',
+      corners: (() => {
+        const c = [];
+        for (let t = 0; t < 2; t++) {
+          for (let m = 0; m < 2; m++) {
+            for (let f = 0; f < 2; f++) {
+              const baseF = f === 0 ? 150 : 6200;
+              const q = m === 0 ? 0.9 : (t === 0 ? 4.2 : 8.5);
+              c.push([
+                makeStage('lowpass', baseF, q, 0),
+                makeStage('lowpass', baseF * 1.06, q * 0.85, 0),
+                makeStage('lowpass', baseF * 1.12, 0.8, 0),
+                makeStage('peaking', baseF * 0.96, 3.0, m ? (t ? 12 : 6) : 0),
+                makeStage('peaking', baseF * 2.1, 2.2, t ? -8 : 0),
+                makeStage('peaking', 9000, 0.7, t ? 4 : 0),
+                makeStage('lowpass', 14000, 0.7, 0)
+              ]);
+            }
+          }
+        }
+        return c;
+      })()
+    },
+    {
+      name: 'U02 Vocal Cube',
+      category: 'VOCAL',
+      corners: (() => {
+        // Classic vowel formants: /a/, /e/, /i/, /o/
+        const vowels = [
+          [730, 1090, 2440], // A
+          [530, 1840, 2480], // E
+          [270, 2290, 3010], // I
+          [570,  840, 2410]  // O
+        ];
+        const c = [];
+        for (let t = 0; t < 2; t++) {
+          for (let m = 0; m < 2; m++) {
+            for (let f = 0; f < 2; f++) {
+              const v = vowels[(t << 1) | m];
+              const shift = f === 0 ? 0.72 : 1.52;
+              const q = t === 0 ? 7.5 : 11.5;
+              const g = 18;
+              c.push([
+                makeStage('peaking', v[0] * shift, q, g),
+                makeStage('peaking', v[1] * shift, q, g - 2),
+                makeStage('peaking', v[2] * shift, q * 0.8, g - 6),
+                makeStage('peaking', v[0] * shift * 0.5, 2.0, -8),
+                makeStage('notch',   (v[0] + v[1]) * 0.5 * shift, 4.0, 0),
+                makeStage('notch',   (v[1] + v[2]) * 0.5 * shift, 4.5, 0),
+                makeStage('lowpass', f === 0 ? 3400 : 7600, 1.1, 0)
+              ]);
+            }
+          }
+        }
+        return c;
+      })()
+    },
+    {
+      name: 'U03 CubeFlanger',
+      category: 'FLANGING',
+      corners: (() => {
+        const c = [];
+        for (let t = 0; t < 2; t++) {
+          for (let m = 0; m < 2; m++) {
+            for (let f = 0; f < 2; f++) {
+              const base = f === 0 ? 220 : 1200;
+              const ratio = m === 0 ? 1.48 : 2.05;
+              const q = t === 0 ? 6.0 : 10.5;
+              const st = [];
+              for (let s = 0; s < 6; s++) {
+                const ff = Math.min(12000, base * Math.pow(ratio, s * 0.62));
+                st.push(makeStage(s % 2 === 0 ? 'notch' : 'peaking', ff, q, s % 2 === 0 ? 0 : 14));
+              }
+              st.push(makeStage('lowpass', 11000, 0.7, 0));
+              c.push(st);
+            }
+          }
+        }
+        return c;
+      })()
+    },
+    {
+      name: 'U04 Rev Peaks',
+      category: 'PEAKY',
+      corners: (() => {
+        const c = [];
+        for (let t = 0; t < 2; t++) {
+          for (let m = 0; m < 2; m++) {
+            for (let f = 0; f < 2; f++) {
+              const root = f === 0 ? 180 : 880;
+              const mult = t === 0 ? 1.414 : 1.732;
+              const q = m === 0 ? 5.5 : 13.0;
+              const st = [];
+              for (let s = 0; s < 6; s++) {
+                const ff = Math.min(11500, root * (1 + s * mult * 0.65));
+                st.push(makeStage('peaking', ff, q, s % 2 === 0 ? 16 : -14));
+              }
+              st.push(makeStage('lowpass', f === 0 ? 4800 : 9800, 1.5, 0));
+              c.push(st);
+            }
+          }
+        }
+        return c;
+      })()
+    },
+    {
+      name: 'U05 PZ Notch',
+      category: 'NOTCH / BP',
+      corners: (() => {
+        const c = [];
+        for (let t = 0; t < 2; t++) {
+          for (let m = 0; m < 2; m++) {
+            for (let f = 0; f < 2; f++) {
+              const fc = f === 0 ? 280 : 4200;
+              const nm = m === 0 ? 1.1 : 1.85;
+              const q = t === 0 ? 5.0 : 9.5;
+              c.push([
+                makeStage('notch', fc * nm, q, 0),
+                makeStage('notch', Math.min(12000, fc * nm * 1.4), q, 0),
+                makeStage('peaking', fc * 0.85, q * 0.9, 15),
+                makeStage('peaking', Math.min(12000, fc * 1.75), 3.0, t ? 12 : 4),
+                makeStage('notch', Math.min(12000, fc * 2.3), 4.0, 0),
+                makeStage('lowpass', f === 0 ? 3200 : 12000, 1.2, 0),
+                makeStage('lowpass', 15000, 0.7, 0)
+              ]);
+            }
+          }
+        }
+        return c;
+      })()
+    }
+  ];
+
+  // Interpolate a single cube's 7 biquad stages at (x=freq, y=morph, z=transform2)
+  function lerpLog(a, b, t) {
+    const la = Math.max(20, a);
+    const lb = Math.max(20, b);
+    return la * Math.pow(lb / la, t);
+  }
+  function interpStage(a, b, t) {
+    return {
+      type: a.type,
+      f: Math.max(30, Math.min(15000, lerpLog(a.f, b.f, t))),
+      q: Math.max(0.2, Math.min(20, a.q + (b.q - a.q) * t)),
+      g: Math.max(-24, Math.min(24, a.g + (b.g - a.g) * t))
+    };
+  }
+  function evaluateCube(cube, freqNorm, morphNorm, t2Norm) {
+    const fx = Math.max(0, Math.min(1, freqNorm));
+    const my = Math.max(0, Math.min(1, morphNorm));
+    const tz = Math.max(0, Math.min(1, t2Norm));
+    const c = cube.corners;
+    const out = new Array(7);
+    for (let i = 0; i < 7; i++) {
+      const f00 = interpStage(c[0][i], c[1][i], fx);
+      const f01 = interpStage(c[2][i], c[3][i], fx);
+      const f10 = interpStage(c[4][i], c[5][i], fx);
+      const f11 = interpStage(c[6][i], c[7][i], fx);
+      const m0 = interpStage(f00, f01, my);
+      const m1 = interpStage(f10, f11, my);
+      out[i] = interpStage(m0, m1, tz);
+    }
+    return out;
+  }
+
+  // --- 2. DUAL 8-SEGMENT FUNCTION GENERATORS ---
+  function makeDefaultFG1() {
+    return [
+      { level:  0.85, time: 0.16, shape: 'exp1',   jump: 'none',      target: 0, thr: 64 },
+      { level:  0.10, time: 0.42, shape: 'scurve', jump: 'none',      target: 0, thr: 64 },
+      { level:  0.95, time: 0.38, shape: 'log1',   jump: 'gate_held', target: 1, thr: 64 },
+      { level: -0.25, time: 0.55, shape: 'exp2',   jump: 'none',      target: 0, thr: 64 },
+      { level:  0.00, time: 0.25, shape: 'linear', jump: 'none',      target: 0, thr: 64 },
+      { level:  0.00, time: 0.25, shape: 'linear', jump: 'none',      target: 0, thr: 64 },
+      { level:  0.00, time: 0.25, shape: 'linear', jump: 'none',      target: 0, thr: 64 },
+      { level:  0.00, time: 0.25, shape: 'linear', jump: 'none',      target: 0, thr: 64 }
+    ];
+  }
+  function makeDefaultFG2() {
+    return [
+      { level:  0.75, time: 0.08, shape: 'log2',   jump: 'vel_lt',    target: 4, thr: 84 },
+      { level:  0.20, time: 0.30, shape: 'exp1',   jump: 'none',      target: 0, thr: 64 },
+      { level:  0.55, time: 0.35, shape: 'linear', jump: 'gate_held', target: 1, thr: 64 },
+      { level:  0.00, time: 0.45, shape: 'exp2',   jump: 'none',      target: 0, thr: 64 },
+      { level:  0.22, time: 0.20, shape: 'scurve', jump: 'none',      target: 0, thr: 64 },
+      { level:  0.00, time: 0.35, shape: 'linear', jump: 'none',      target: 0, thr: 64 },
+      { level:  0.00, time: 0.20, shape: 'linear', jump: 'none',      target: 0, thr: 64 },
+      { level:  0.00, time: 0.20, shape: 'linear', jump: 'none',      target: 0, thr: 64 }
+    ];
+  }
+
+  function applyShape(t, shape) {
+    t = Math.max(0, Math.min(1, t));
+    switch (shape) {
+      case 'exp1':   return t * t;
+      case 'exp2':   return t * t * t;
+      case 'log1':   return 1 - (1 - t) * (1 - t);
+      case 'log2':   return 1 - (1 - t) * (1 - t) * (1 - t);
+      case 'scurve': return t * t * (3 - 2 * t);
+      case 'step':   return t >= 1 ? 1 : 0;
+      default:       return t;
+    }
+  }
+
+  class FGInstance {
+    constructor(segs) {
+      this.segs = segs;
+      this.active = false;
+      this.gateHeld = false;
+      this.segIdx = 0;
+      this.phase = 0;
+      this.startLevel = 0;
+      this.value = 0;
+      this.vel = 100;
+      this.repeats = 0;
+    }
+    noteOn(vel) {
+      this.vel = vel;
+      this.gateHeld = true;
+      this.active = true;
+      this.segIdx = 0;
+      this.phase = 0;
+      this.startLevel = 0;
+      this.repeats = 0;
+    }
+    noteOff() { this.gateHeld = false; }
+    step(dt) {
+      if (!this.active) return this.value;
+      const seg = this.segs[this.segIdx];
+      const dur = Math.max(0.02, seg.time);
+      this.phase += dt / dur;
+      const s = applyShape(this.phase, seg.shape);
+      this.value = this.startLevel + (seg.level - this.startLevel) * s;
+      if (this.phase >= 1) {
+        this.value = seg.level;
+        this.startLevel = this.value;
+        this.phase = 0;
+        let doJump = false;
+        switch (seg.jump) {
+          case 'always':    doJump = true; break;
+          case 'vel_lt':    doJump = (this.vel < seg.thr) && (this.repeats < 2); break;
+          case 'vel_gt':    doJump = (this.vel > seg.thr) && (this.repeats < 2); break;
+          case 'gate_held': doJump = this.gateHeld; break;
+          case 'gate_rel':  doJump = !this.gateHeld && (this.repeats < 1); break;
+          default:          doJump = false;
+        }
+        if (doJump) {
+          this.repeats++;
+          this.segIdx = Math.max(0, Math.min(7, seg.target));
+        } else if (this.segIdx < 7) {
+          this.repeats = 0;
+          this.segIdx++;
+        } else {
+          this.active = false;
+        }
+      }
+      return this.value;
+    }
+  }
+
+  // --- 3. APP STATE ---
+  const state = {
+    cubeIndex: 1, // Vocal Cube default so user immediately hears Z-plane magic
+    freq: 0.48,
+    morph: 0.25,
+    t2: 0.0,
+    drive: 1.1,
+    osc1Wave: 'sawtooth',
+    osc2Wave: 'square',
+    mix: 0.42,
+    detune: 8,
+    gain: 0.55,
+    modFg1: 0.75,
+    modFg2: 0.35,
+    lfoRate: 1.6,
+    modLfo: 0.14,
+    modWheel: 0.0,
+    velocity: 100,
+    octave: 3,
+    hold: false,
+    arp: false,
+    activeFGTab: 0,
+    selectedSeg: 0,
+    fgs: [makeDefaultFG1(), makeDefaultFG2()],
+    liveFreq: 0.48,
+    liveMorph: 0.25,
+    liveT2: 0.0,
+    liveFgPlaySeg: [-1, -1]
+  };
+
+  // --- 4. WEB AUDIO ENGINE ---
+  let audioCtx = null;
+  let masterGainNode = null;
+  let driveNode = null;
+  let shaperNode = null;
+  let filterNodes = [];
+  let analyser = null;
+  let userAudioBuffer = null;
+
+  const MAX_VOICES = 8;
+  const voices = new Map(); // midiNote -> { osc1, osc2, g1, g2, env, src }
+  const globalFG1 = new FGInstance(state.fgs[0]);
+  const globalFG2 = new FGInstance(state.fgs[1]);
+  let lfoPhase = 0;
+  let lastTickTime = performance.now();
+  let arpTimer = null;
+  let arpStep = 0;
+  let auditionActive = false;
+
+  function makeTanhCurve(amount = 1.8) {
+    const n = 1024;
+    const curve = new Float32Array(n);
+    for (let i = 0; i < n; i++) {
+      const x = (i * 2) / n - 1;
+      curve[i] = Math.tanh(x * amount) / Math.tanh(amount);
+    }
+    return curve;
+  }
+
+  function ensureAudio() {
+    if (audioCtx) {
+      if (audioCtx.state === 'suspended') audioCtx.resume();
+      return;
+    }
+    const AC = window.AudioContext || window.webkitAudioContext;
+    audioCtx = new AC();
+
+    driveNode = audioCtx.createGain();
+    driveNode.gain.value = state.drive * 0.42;
+
+    // 7 cascaded BiquadFilterNodes = 14-pole Z-Plane filter
+    filterNodes = [];
+    let prev = driveNode;
+    for (let i = 0; i < 7; i++) {
+      const f = audioCtx.createBiquadFilter();
+      f.type = 'lowpass';
+      f.frequency.value = 1200;
+      f.Q.value = 1;
+      prev.connect(f);
+      prev = f;
+      filterNodes.push(f);
+    }
+
+    // Soft tanh safety ceiling prevents speaker-blowing resonant peaks
+    shaperNode = audioCtx.createWaveShaper();
+    shaperNode.curve = makeTanhCurve(1.65);
+    shaperNode.oversample = '2x';
+
+    const comp = audioCtx.createDynamicsCompressor();
+    comp.threshold.value = -10;
+    comp.ratio.value = 4;
+
+    masterGainNode = audioCtx.createGain();
+    masterGainNode.gain.value = state.gain;
+
+    analyser = audioCtx.createAnalyser();
+    analyser.fftSize = 1024;
+
+    prev.connect(shaperNode);
+    shaperNode.connect(comp);
+    comp.connect(masterGainNode);
+    masterGainNode.connect(analyser);
+    analyser.connect(audioCtx.destination);
+
+    applyFilterToNodes(state.freq, state.morph, state.t2, true);
+    document.getElementById('statusText').textContent = 'Web Audio active — drag on the green Z-Plane LCD to morph in real time.';
+  }
+
+  function applyFilterToNodes(fNorm, mNorm, t2Norm, immediate = false) {
+    if (!audioCtx || filterNodes.length !== 7) return;
+    const stages = evaluateCube(CUBES[state.cubeIndex], fNorm, mNorm, t2Norm);
+    const now = audioCtx.currentTime;
+    const tau = immediate ? 0.001 : 0.018;
+    for (let i = 0; i < 7; i++) {
+      const node = filterNodes[i];
+      const st = stages[i];
+      if (node.type !== st.type) node.type = st.type;
+      node.frequency.setTargetAtTime(st.f, now, tau);
+      node.Q.setTargetAtTime(st.q, now, tau);
+      node.gain.setTargetAtTime(st.g, now, tau);
+    }
+  }
+
+  function midiToHz(m) {
+    return 440 * Math.pow(2, (m - 69) / 12);
+  }
+
+  function noteOn(midiNote, vel = state.velocity) {
+    ensureAudio();
+    if (voices.has(midiNote)) noteOff(midiNote, true);
+    if (voices.size >= MAX_VOICES) {
+      const oldest = voices.keys().next().value;
+      noteOff(oldest, true);
+    }
+
+    const now = audioCtx.currentTime;
+    const hz = midiToHz(midiNote);
+    const env = audioCtx.createGain();
+    const peak = (vel / 127) * 0.42;
+    env.gain.setValueAtTime(0.0001, now);
+    env.gain.exponentialRampToValueAtTime(Math.max(0.001, peak), now + 0.012);
+
+    const g1 = audioCtx.createGain();
+    const g2 = audioCtx.createGain();
+    g1.gain.value = 1 - state.mix;
+    g2.gain.value = state.mix;
+
+    let osc1 = null;
+    if (state.osc1Wave === 'sample' && userAudioBuffer) {
+      const src = audioCtx.createBufferSource();
+      src.buffer = userAudioBuffer;
+      src.loop = true;
+      src.playbackRate.value = hz / 261.6256; // Assume C4 root
+      src.connect(g1);
+      src.start(now);
+      osc1 = src;
+    } else {
+      const o1 = audioCtx.createOscillator();
+      o1.type = state.osc1Wave === 'sample' ? 'sawtooth' : state.osc1Wave;
+      o1.frequency.setValueAtTime(hz, now);
+      o1.connect(g1);
+      o1.start(now);
+      osc1 = o1;
+    }
+
+    const o2 = audioCtx.createOscillator();
+    o2.type = state.osc2Wave;
+    o2.frequency.setValueAtTime(hz, now);
+    o2.detune.setValueAtTime(state.detune, now);
+    o2.connect(g2);
+    o2.start(now);
+
+    g1.connect(env);
+    g2.connect(env);
+    env.connect(driveNode);
+
+    voices.set(midiNote, { osc1, osc2: o2, g1, g2, env });
+    globalFG1.noteOn(vel);
+    globalFG2.noteOn(vel);
+    updateVoiceDisplay();
+    highlightKey(midiNote, true);
+  }
+
+  function noteOff(midiNote, force = false) {
+    if (state.hold && !force) return;
+    const v = voices.get(midiNote);
+    if (!v) return;
+    voices.delete(midiNote);
+    if (audioCtx) {
+      const now = audioCtx.currentTime;
+      v.env.gain.cancelScheduledValues(now);
+      v.env.gain.setValueAtTime(Math.max(0.0001, v.env.gain.value), now);
+      v.env.gain.exponentialRampToValueAtTime(0.0001, now + 0.14);
+      setTimeout(() => {
+        try { v.osc1.stop(); v.osc2.stop(); v.env.disconnect(); } catch (_) {}
+      }, 180);
+    }
+    if (voices.size === 0) {
+      globalFG1.noteOff();
+      globalFG2.noteOff();
+    }
+    updateVoiceDisplay();
+    highlightKey(midiNote, false);
+  }
+
+  function allNotesOff() {
+    auditionActive = false;
+    document.getElementById('auditionBtn').classList.remove('active');
+    const keys = Array.from(voices.keys());
+    keys.forEach(n => noteOff(n, true));
+    if (arpTimer) {
+      clearInterval(arpTimer);
+      arpTimer = null;
+      state.arp = false;
+      document.getElementById('arpBtn').classList.remove('active');
+    }
+  }
+
+  function updateVoiceDisplay() {
+    document.getElementById('voiceCount').textContent = `VOICES: ${voices.size}/${MAX_VOICES}`;
+  }
+
+  // --- 5. UI BINDINGS ---
+  const cubeSelect = document.getElementById('cubeSelect');
+  CUBES.forEach((c, i) => {
+    const opt = document.createElement('option');
+    opt.value = i;
+    opt.textContent = c.name;
+    cubeSelect.appendChild(opt);
+  });
+  cubeSelect.value = state.cubeIndex;
+  document.getElementById('cubeCatBadge').textContent = CUBES[state.cubeIndex].category;
+
+  cubeSelect.addEventListener('change', () => {
+    state.cubeIndex = parseInt(cubeSelect.value, 10);
+    document.getElementById('cubeCatBadge').textContent = CUBES[state.cubeIndex].category;
+    applyFilterToNodes(state.liveFreq, state.liveMorph, state.liveT2, true);
+  });
+
+  function bindRange(id, valId, key, fmt = v => v.toFixed(2), onExtra = null) {
+    const el = document.getElementById(id);
+    const vel = document.getElementById(valId);
+    const sync = () => {
+      const v = parseFloat(el.value);
+      state[key] = v;
+      vel.textContent = fmt(v);
+      if (onExtra) onExtra(v);
+    };
+    el.addEventListener('input', sync);
+    sync();
+  }
+
+  bindRange('slFreq', 'valFreq', 'freq');
+  bindRange('slMorph', 'valMorph', 'morph');
+  bindRange('slT2', 'valT2', 't2');
+  bindRange('slDrive', 'valDrive', 'drive', v => v.toFixed(2) + 'x', v => {
+    if (driveNode) driveNode.gain.setTargetAtTime(v * 0.42, audioCtx.currentTime, 0.02);
+  });
+  bindRange('slMix', 'valMix', 'mix', v => v.toFixed(2), v => {
+    voices.forEach(vo => {
+      vo.g1.gain.value = 1 - v;
+      vo.g2.gain.value = v;
+    });
+  });
+  bindRange('slDetune', 'valDetune', 'detune', v => String(Math.round(v)), v => {
+    voices.forEach(vo => vo.osc2.detune.value = v);
+  });
+  bindRange('slGain', 'valGain', 'gain', v => v.toFixed(2), v => {
+    if (masterGainNode) masterGainNode.gain.setTargetAtTime(v, audioCtx.currentTime, 0.02);
+  });
+  bindRange('slModFg1', 'valModFg1', 'modFg1', v => (v >= 0 ? '+' : '') + v.toFixed(2));
+  bindRange('slModFg2', 'valModFg2', 'modFg2', v => (v >= 0 ? '+' : '') + v.toFixed(2));
+  bindRange('slLfoRate', 'valLfoRate', 'lfoRate', v => v.toFixed(2));
+  bindRange('slModLfo', 'valModLfo', 'modLfo', v => (v >= 0 ? '+' : '') + v.toFixed(2));
+  bindRange('slModWheel', 'valModWheel', 'modWheel');
+  bindRange('slVel', 'valVel', 'velocity', v => String(Math.round(v)));
+
+  document.getElementById('osc1Wave').addEventListener('change', e => {
+    state.osc1Wave = e.target.value;
+    voices.forEach(v => {
+      if (v.osc1.type !== undefined && state.osc1Wave !== 'sample') v.osc1.type = state.osc1Wave;
+    });
+  });
+  document.getElementById('osc2Wave').addEventListener('change', e => {
+    state.osc2Wave = e.target.value;
+    voices.forEach(v => { v.osc2.type = state.osc2Wave; });
+  });
+
+  // Load WAV Sample
+  document.getElementById('loadWavBtn').addEventListener('click', () => {
+    document.getElementById('wavInput').click();
+  });
+  document.getElementById('wavInput').addEventListener('change', async (e) => {
+    const file = e.target.files[0];
+    if (!file) return;
+    ensureAudio();
+    try {
+      const arr = await file.arrayBuffer();
+      userAudioBuffer = await audioCtx.decodeAudioData(arr);
+      state.osc1Wave = 'sample';
+      document.getElementById('osc1Wave').value = 'sample';
+      document.getElementById('sampleBadge').textContent = 'WAV';
+      document.getElementById('statusText').textContent = `Loaded sample: ${file.name}`;
+    } catch (err) {
+      document.getElementById('statusText').textContent = 'Could not decode that audio file.';
+    }
+  });
+
+  // Audition Chord & Arp & Hold
+  document.getElementById('auditionBtn').addEventListener('click', () => {
+    const btn = document.getElementById('auditionBtn');
+    if (auditionActive) {
+      allNotesOff();
+      return;
+    }
+    ensureAudio();
+    auditionActive = true;
+    btn.classList.add('active');
+    const base = (state.octave + 1) * 12; // C3
+    [base, base + 7, base + 10, base + 14].forEach(n => noteOn(n, state.velocity));
+  });
+
+  document.getElementById('arpBtn').addEventListener('click', () => {
+    const btn = document.getElementById('arpBtn');
+    state.arp = !state.arp;
+    btn.classList.toggle('active', state.arp);
+    if (state.arp) {
+      ensureAudio();
+      const pattern = [0, 7, 12, 10, 14, 7, 3, 12];
+      arpStep = 0;
+      const playStep = () => {
+        const base = (state.octave + 1) * 12;
+        const n = base + pattern[arpStep % pattern.length];
+        arpStep++;
+        noteOn(n, state.velocity);
+        setTimeout(() => noteOff(n, true), 150);
+      };
+      playStep();
+      arpTimer = setInterval(playStep, 190);
+    } else {
+      if (arpTimer) clearInterval(arpTimer);
+      arpTimer = null;
+    }
+  });
+
+  document.getElementById('holdBtn').addEventListener('click', () => {
+    state.hold = !state.hold;
+    document.getElementById('holdBtn').classList.toggle('active', state.hold);
+    if (!state.hold && !auditionActive) {
+      Array.from(voices.keys()).forEach(n => noteOff(n, true));
+    }
+  });
+
+  document.getElementById('panicBtn').addEventListener('click', allNotesOff);
+
+  // --- 6. FUNCTION GENERATOR UI ---
+  const segStrip = document.getElementById('segStrip');
+  function buildSegStrip() {
+    segStrip.innerHTML = '';
+    for (let i = 0; i < 8; i++) {
+      const b = document.createElement('button');
+      b.className = 'seg-btn' + (i === state.selectedSeg ? ' selected' : '');
+      b.textContent = `S${i + 1}`;
+      b.dataset.idx = i;
+      b.addEventListener('click', () => {
+        state.selectedSeg = i;
+        syncFGControls();
+      });
+      segStrip.appendChild(b);
+    }
+  }
+  function syncFGControls() {
+    const seg = state.fgs[state.activeFGTab][state.selectedSeg];
+    document.getElementById('fgSegIdxLabel').textContent = String(state.selectedSeg + 1);
+    document.getElementById('slFgLevel').value = seg.level;
+    document.getElementById('valFgLevel').textContent = seg.level.toFixed(2);
+    document.getElementById('slFgTime').value = seg.time;
+    document.getElementById('valFgTime').textContent = seg.time.toFixed(2);
+    document.getElementById('selFgShape').value = seg.shape;
+    document.getElementById('selFgJump').value = seg.jump;
+    document.getElementById('selFgTarget').value = String(seg.target);
+    document.getElementById('slFgThr').value = seg.thr;
+    document.getElementById('valFgThr').textContent = String(seg.thr);
+    Array.from(segStrip.children).forEach((el, i) => {
+      el.classList.toggle('selected', i === state.selectedSeg);
+      el.classList.toggle('playing', i === state.liveFgPlaySeg[state.activeFGTab]);
+    });
+  }
+
+  document.getElementById('tabFG1').addEventListener('click', () => {
+    state.activeFGTab = 0;
+    document.getElementById('tabFG1').classList.add('active');
+    document.getElementById('tabFG2').classList.remove('active');
+    syncFGControls();
+  });
+  document.getElementById('tabFG2').addEventListener('click', () => {
+    state.activeFGTab = 1;
+    document.getElementById('tabFG2').classList.add('active');
+    document.getElementById('tabFG1').classList.remove('active');
+    syncFGControls();
+  });
+
+  document.getElementById('slFgLevel').addEventListener('input', e => {
+    const v = parseFloat(e.target.value);
+    state.fgs[state.activeFGTab][state.selectedSeg].level = v;
+    document.getElementById('valFgLevel').textContent = v.toFixed(2);
+  });
+  document.getElementById('slFgTime').addEventListener('input', e => {
+    const v = parseFloat(e.target.value);
+    state.fgs[state.activeFGTab][state.selectedSeg].time = v;
+    document.getElementById('valFgTime').textContent = v.toFixed(2);
+  });
+  document.getElementById('selFgShape').addEventListener('change', e => {
+    state.fgs[state.activeFGTab][state.selectedSeg].shape = e.target.value;
+  });
+  document.getElementById('selFgJump').addEventListener('change', e => {
+    state.fgs[state.activeFGTab][state.selectedSeg].jump = e.target.value;
+  });
+  document.getElementById('selFgTarget').addEventListener('change', e => {
+    state.fgs[state.activeFGTab][state.selectedSeg].target = parseInt(e.target.value, 10);
+  });
+  document.getElementById('slFgThr').addEventListener('input', e => {
+    const v = parseInt(e.target.value, 10);
+    state.fgs[state.activeFGTab][state.selectedSeg].thr = v;
+    document.getElementById('valFgThr').textContent = String(v);
+  });
+
+  // Click/drag on FG canvas to sculpt levels
+  const fgCanvas = document.getElementById('fgCanvas');
+  let fgDragging = false;
+  function editFGFromPointer(ev) {
+    const rect = fgCanvas.getBoundingClientRect();
+    const x = Math.max(0, Math.min(1, (ev.clientX - rect.left) / rect.width));
+    const y = Math.max(0, Math.min(1, (ev.clientY - rect.top) / rect.height));
+    const idx = Math.min(7, Math.floor(x * 8));
+    const level = Math.max(-1, Math.min(1, 1 - 2 * y));
+    state.selectedSeg = idx;
+    state.fgs[state.activeFGTab][idx].level = parseFloat(level.toFixed(2));
+    syncFGControls();
+  }
+  fgCanvas.addEventListener('pointerdown', e => { fgDragging = true; editFGFromPointer(e); });
+  window.addEventListener('pointermove', e => { if (fgDragging) editFGFromPointer(e); });
+  window.addEventListener('pointerup', () => { fgDragging = false; });
+
+  // Drag on Filter LCD to morph X (Freq) / Y (Morph)
+  const filterCanvas = document.getElementById('filterCanvas');
+  let filterDragging = false;
+  function editFilterFromPointer(ev) {
+    const rect = filterCanvas.getBoundingClientRect();
+    const x = Math.max(0, Math.min(1, (ev.clientX - rect.left) / rect.width));
+    const y = Math.max(0, Math.min(1, 1 - (ev.clientY - rect.top) / rect.height));
+    state.freq = x;
+    state.morph = y;
+    document.getElementById('slFreq').value = x.toFixed(3);
+    document.getElementById('valFreq').textContent = x.toFixed(2);
+    document.getElementById('slMorph').value = y.toFixed(3);
+    document.getElementById('valMorph').textContent = y.toFixed(2);
+  }
+  filterCanvas.addEventListener('pointerdown', e => { filterDragging = true; editFilterFromPointer(e); });
+  window.addEventListener('pointermove', e => { if (filterDragging) editFilterFromPointer(e); });
+  window.addEventListener('pointerup', () => { filterDragging = false; });
+
+  buildSegStrip();
+  syncFGControls();
+
+  // --- 7. PLAYABLE 2-OCTAVE KEYBOARD ---
+  const pianoWrap = document.getElementById('pianoWrap');
+  const WHITE_OFFSETS = [0, 2, 4, 5, 7, 9, 11];
+  const BLACK_MAP = { 0: 1, 1: 3, 3: 6, 4: 8, 5: 10 };
+  const KEY_LABELS = ['A','S','D','F','G','H','J','K','L'];
+  const QWERTY_MAP = {
+    'a': 0, 'w': 1, 's': 2, 'e': 3, 'd': 4, 'f': 5, 't': 6,
+    'g': 7, 'y': 8, 'h': 9, 'u': 10, 'j': 11, 'k': 12, 'o': 13, 'l': 14
+  };
+  const keyElements = new Map();
+
+  function buildKeyboard() {
+    pianoWrap.innerHTML = '';
+    keyElements.clear();
+    const wContainer = document.createElement('div');
+    wContainer.className = 'white-keys';
+    const baseMidi = (state.octave + 1) * 12;
+    const totalWhites = 14;
+
+    for (let i = 0; i < totalWhites; i++) {
+      const oct = Math.floor(i / 7);
+      const deg = i % 7;
+      const midi = baseMidi + oct * 12 + WHITE_OFFSETS[deg];
+      const wk = document.createElement('div');
+      wk.className = 'key-white';
+      if (i < KEY_LABELS.length) wk.textContent = KEY_LABELS[i];
+      wk.addEventListener('pointerdown', e => { e.preventDefault(); noteOn(midi); });
+      wk.addEventListener('pointerup', () => noteOff(midi));
+      wk.addEventListener('pointerleave', () => { if (!state.hold && voices.has(midi) && !auditionActive) noteOff(midi); });
+      wContainer.appendChild(wk);
+      keyElements.set(midi, wk);
+    }
+    pianoWrap.appendChild(wContainer);
+
+    const whiteWidthPct = 100 / totalWhites;
+    for (let i = 0; i < totalWhites; i++) {
+      const oct = Math.floor(i / 7);
+      const deg = i % 7;
+      if (BLACK_MAP[deg] === undefined) continue;
+      const midi = baseMidi + oct * 12 + BLACK_MAP[deg];
+      const bk = document.createElement('div');
+      bk.className = 'key-black';
+      bk.style.width = (whiteWidthPct * 0.62) + '%';
+      bk.style.left = ((i + 0.69) * whiteWidthPct) + '%';
+      bk.addEventListener('pointerdown', e => { e.preventDefault(); e.stopPropagation(); noteOn(midi); });
+      bk.addEventListener('pointerup', e => { e.stopPropagation(); noteOff(midi); });
+      bk.addEventListener('pointerleave', () => { if (!state.hold && voices.has(midi) && !auditionActive) noteOff(midi); });
+      pianoWrap.appendChild(bk);
+      keyElements.set(midi, bk);
+    }
+    document.getElementById('octLabel').textContent = `OCT ${state.octave}`;
+  }
+
+  function highlightKey(midi, on) {
+    const el = keyElements.get(midi);
+    if (el) el.classList.toggle('active', on);
+  }
+
+  document.getElementById('octDownBtn').addEventListener('click', () => {
+    state.octave = Math.max(1, state.octave - 1);
+    buildKeyboard();
+  });
+  document.getElementById('octUpBtn').addEventListener('click', () => {
+    state.octave = Math.min(5, state.octave + 1);
+    buildKeyboard();
+  });
+
+  const heldQwerty = new Set();
+  window.addEventListener('keydown', e => {
+    if (e.repeat || ['INPUT', 'SELECT'].includes(e.target.tagName)) return;
+    const k = e.key.toLowerCase();
+    if (QWERTY_MAP[k] !== undefined && !heldQwerty.has(k)) {
+      heldQwerty.add(k);
+      noteOn((state.octave + 1) * 12 + QWERTY_MAP[k]);
+    }
+  });
+  window.addEventListener('keyup', e => {
+    const k = e.key.toLowerCase();
+    if (QWERTY_MAP[k] !== undefined) {
+      heldQwerty.delete(k);
+      noteOff((state.octave + 1) * 12 + QWERTY_MAP[k]);
+    }
+  });
+
+  buildKeyboard();
+
+  // --- 8. REAL-TIME RENDERING: Z-PLANE RESPONSE, FG CURVE, OSCILLOSCOPE ---
+  const fCtx = filterCanvas.getContext('2d');
+  const fgCtx = fgCanvas.getContext('2d');
+  const sCtx = scopeCanvas.getContext('2d');
+  const scopeBuf = new Uint8Array(512);
+  const freqsHz = (() => {
+    const arr = new Float32Array(128);
+    for (let i = 0; i < 128; i++) arr[i] = 30 * Math.pow(16000 / 30, i / 127);
+    return arr;
+  })();
+  const magTmp = new Float32Array(128);
+  const phaseTmp = new Float32Array(128);
+  const totalMag = new Float32Array(128);
+
+  function computeApproxDb(stages) {
+    // Use Web Audio's native frequency response when active; analytical approx otherwise
+    if (audioCtx && filterNodes.length === 7) {
+      totalMag.fill(1);
+      for (let s = 0; s < 7; s++) {
+        filterNodes[s].getFrequencyResponse(freqsHz, magTmp, phaseTmp);
+        for (let i = 0; i < 128; i++) totalMag[i] *= magTmp[i];
+      }
+      return totalMag;
+    }
+    // Lightweight visual fallback before audio starts
+    for (let i = 0; i < 128; i++) {
+      const f = freqsHz[i];
+      let db = 0;
+      for (let s = 0; s < 7; s++) {
+        const st = stages[s];
+        const ratio = Math.log2(f / st.f);
+        if (st.type === 'lowpass') {
+          if (ratio > 0) db -= ratio * 12;
+          db += Math.exp(-ratio * ratio * 10) * Math.min(10, st.q * 0.9);
+        } else if (st.type === 'peaking') {
+          const bw = 0.65 / Math.max(0.5, st.q * 0.25);
+          db += Math.exp(-(ratio * ratio) / (bw * bw)) * st.g * 0.7;
+        } else if (st.type === 'notch') {
+          const bw = 0.35 / Math.max(0.5, st.q * 0.25);
+          db -= Math.exp(-(ratio * ratio) / (bw * bw)) * 16;
+        }
+      }
+      totalMag[i] = Math.pow(10, Math.max(-36, Math.min(30, db)) / 20);
+    }
+    return totalMag;
+  }
+
+  function drawFilterLCD(stages) {
+    const w = filterCanvas.width, h = filterCanvas.height;
+    fCtx.fillStyle = '#082319';
+    fCtx.fillRect(0, 0, w, h);
+
+    // Subtle phosphor grid
+    fCtx.strokeStyle = '#113a2a';
+    fCtx.lineWidth = 1;
+    for (let x = 0; x <= 8; x++) {
+      const px = (x / 8) * w;
+      fCtx.beginPath(); fCtx.moveTo(px, 0); fCtx.lineTo(px, h); fCtx.stroke();
+    }
+    for (let y = 0; y <= 4; y++) {
+      const py = (y / 4) * h;
+      fCtx.beginPath(); fCtx.moveTo(0, py); fCtx.lineTo(w, py); fCtx.stroke();
+    }
+
+    const mags = computeApproxDb(stages);
+    fCtx.strokeStyle = '#58f2a2';
+    fCtx.lineWidth = 2.4;
+    fCtx.beginPath();
+    for (let i = 0; i < 128; i++) {
+      const db = Math.max(-32, Math.min(28, 20 * Math.log10(Math.max(1e-4, mags[i]))));
+      const x = (i / 127) * w;
+      const y = h * 0.56 - (db / 32) * (h * 0.44);
+      if (i === 0) fCtx.moveTo(x, y); else fCtx.lineTo(x, y);
+    }
+    fCtx.stroke();
+
+    // Soft area fill under curve
+    fCtx.lineTo(w, h); fCtx.lineTo(0, h); fCtx.closePath();
+    fCtx.fillStyle = 'rgba(88, 242, 162, 0.11)';
+    fCtx.fill();
+
+    // X/Y morph crosshair
+    const cx = state.liveFreq * w;
+    const cy = (1 - state.liveMorph) * h;
+    fCtx.strokeStyle = 'rgba(245, 185, 66, 0.6)';
+    fCtx.lineWidth = 1;
+    fCtx.beginPath(); fCtx.moveTo(cx, 0); fCtx.lineTo(cx, h); fCtx.stroke();
+    fCtx.beginPath(); fCtx.moveTo(0, cy); fCtx.lineTo(w, cy); fCtx.stroke();
+    fCtx.fillStyle = '#f5b942';
+    fCtx.beginPath(); fCtx.arc(cx, cy, 4.5, 0, Math.PI * 2); fCtx.fill();
+
+    // LCD telemetry
+    fCtx.fillStyle = '#58f2a2';
+    fCtx.font = 'bold 11px ui-monospace, monospace';
+    fCtx.fillText(`14-POLE Z-PLANE  X:${state.liveFreq.toFixed(2)}  Y:${state.liveMorph.toFixed(2)}  Z:${state.liveT2.toFixed(2)}`, 10, 16);
+  }
+
+  function drawFGCanvas() {
+    const w = fgCanvas.width, h = fgCanvas.height;
+    fgCtx.fillStyle = '#082319';
+    fgCtx.fillRect(0, 0, w, h);
+
+    // Center 0 line & segment dividers
+    fgCtx.strokeStyle = '#113a2a';
+    fgCtx.lineWidth = 1;
+    fgCtx.beginPath(); fgCtx.moveTo(0, h / 2); fgCtx.lineTo(w, h / 2); fgCtx.stroke();
+    const segW = w / 8;
+    for (let i = 1; i < 8; i++) {
+      fgCtx.beginPath(); fgCtx.moveTo(i * segW, 0); fgCtx.lineTo(i * segW, h); fgCtx.stroke();
+    }
+
+    const segs = state.fgs[state.activeFGTab];
+    const playIdx = state.liveFgPlaySeg[state.activeFGTab];
+
+    // Draw curve
+    fgCtx.strokeStyle = state.activeFGTab === 0 ? '#f5b942' : '#58f2a2';
+    fgCtx.lineWidth = 2.4;
+    fgCtx.beginPath();
+    let prevL = 0;
+    for (let i = 0; i < 8; i++) {
+      const seg = segs[i];
+      const steps = 12;
+      for (let k = 0; k <= steps; k++) {
+        const t = k / steps;
+        const lv = prevL + (seg.level - prevL) * applyShape(t, seg.shape);
+        const x = (i + t) * segW;
+        const y = (1 - lv) * 0.5 * (h - 20) + 10;
+        if (i === 0 && k === 0) fgCtx.moveTo(x, y); else fgCtx.lineTo(x, y);
+      }
+      prevL = seg.level;
+    }
+    fgCtx.stroke();
+
+    // Draw jump arcs & nodes
+    for (let i = 0; i < 8; i++) {
+      const seg = segs[i];
+      const nx = (i + 1) * segW - 4;
+      const ny = (1 - seg.level) * 0.5 * (h - 20) + 10;
+      fgCtx.fillStyle = (i === state.selectedSeg) ? '#ffffff' : (i === playIdx ? '#58f2a2' : '#f5b942');
+      fgCtx.beginPath();
+      fgCtx.arc(nx, ny, i === state.selectedSeg ? 5 : 3.5, 0, Math.PI * 2);
+      fgCtx.fill();
+
+      if (seg.jump !== 'none') {
+        const tx = seg.target * segW + 6;
+        fgCtx.strokeStyle = 'rgba(72, 209, 255, 0.75)';
+        fgCtx.lineWidth = 1.2;
+        fgCtx.setLineDash([3, 3]);
+        fgCtx.beginPath();
+        fgCtx.moveTo(nx, ny);
+        fgCtx.quadraticCurveTo((nx + tx) * 0.5, 6, tx, h - 14);
+        fgCtx.stroke();
+        fgCtx.setLineDash([]);
+      }
+    }
+
+    fgCtx.fillStyle = '#58f2a2';
+    fgCtx.font = 'bold 10px ui-monospace, monospace';
+    fgCtx.fillText(`FG${state.activeFGTab + 1}  (CLICK/DRAG TO SCULPT LEVELS)`, 8, 13);
+  }
+
+  function drawScope() {
+    const w = scopeCanvas.width, h = scopeCanvas.height;
+    sCtx.fillStyle = '#082319';
+    sCtx.fillRect(0, 0, w, h);
+    sCtx.strokeStyle = '#113a2a';
+    sCtx.beginPath(); sCtx.moveTo(0, h / 2); sCtx.lineTo(w, h / 2); sCtx.stroke();
+
+    if (!analyser) return;
+    analyser.getByteTimeDomainData(scopeBuf);
+    sCtx.strokeStyle = '#58f2a2';
+    sCtx.lineWidth = 1.8;
+    sCtx.beginPath();
+    for (let i = 0; i < scopeBuf.length; i++) {
+      const x = (i / (scopeBuf.length - 1)) * w;
+      const y = (scopeBuf[i] / 255) * h;
+      if (i === 0) sCtx.moveTo(x, y); else sCtx.lineTo(x, y);
+    }
+    sCtx.stroke();
+  }
+
+  function tick(now) {
+    const dt = Math.min(0.05, Math.max(0.001, (now - lastTickTime) / 1000));
+    lastTickTime = now;
+
+    // Advance LFO1 and both 8-segment Function Generators
+    lfoPhase = (lfoPhase + state.lfoRate * dt) % 1;
+    const lfoVal = Math.sin(lfoPhase * Math.PI * 2);
+    const fg1Val = globalFG1.step(dt);
+    const fg2Val = globalFG2.step(dt);
+
+    state.liveFgPlaySeg[0] = globalFG1.active ? globalFG1.segIdx : -1;
+    state.liveFgPlaySeg[1] = globalFG2.active ? globalFG2.segIdx : -1;
+
+    state.liveFreq  = Math.max(0, Math.min(1, state.freq  + fg2Val * state.modFg2 + lfoVal * state.modLfo));
+    state.liveMorph = Math.max(0, Math.min(1, state.morph + fg1Val * state.modFg1));
+    state.liveT2    = Math.max(0, Math.min(1, state.t2    + state.modWheel));
+
+    if (audioCtx) applyFilterToNodes(state.liveFreq, state.liveMorph, state.liveT2, false);
+
+    const stages = evaluateCube(CUBES[state.cubeIndex], state.liveFreq, state.liveMorph, state.liveT2);
+    drawFilterLCD(stages);
+    drawFGCanvas();
+    drawScope();
+
+    Array.from(segStrip.children).forEach((el, i) => {
+      el.classList.toggle('playing', i === state.liveFgPlaySeg[state.activeFGTab]);
+    });
+
+    requestAnimationFrame(tick);
+  }
+  requestAnimationFrame(tick);
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,142 @@
+#include "PluginProcessor.h"
+#include "PluginEditor.h"
+
+UltraProteusAudioProcessor::UltraProteusAudioProcessor()
+    : AudioProcessor(BusesProperties().withOutput("Output", juce::AudioChannelSet::stereo(), true)),
+      apvts(*this, nullptr, "PARAMS", createParams()) {
+    formatManager.registerBasicFormats();
+    initDefaultPatchCordsAndFGs();
+}
+
+void UltraProteusAudioProcessor::initDefaultPatchCordsAndFGs() {
+    // Classic Morpheus/UltraProteus starter routing:
+    // FG1 sweeps Z-Plane Morph, LFO1 wobbles Frequency, ModWheel adds Transform 2
+    modMatrix.cords[0] = { up94::ModSource::FunctionGen1, up94::ModDest::FilterMorph, 0.75f };
+    modMatrix.cords[1] = { up94::ModSource::LFO1,         up94::ModDest::FilterFreq,  0.12f };
+    modMatrix.cords[2] = { up94::ModSource::ModWheel,     up94::ModDest::FilterTransform2, 1.0f };
+    modMatrix.cords[3] = { up94::ModSource::FunctionGen2, up94::ModDest::FilterFreq,  0.35f };
+
+    // FG1: 8-stage morph sweep with conditional loop while gate is held
+    defaultFG1[0] = { 0.85f, 0.12f, up94::FGShape::Exp1, up94::FGJumpCondition::None, 0, 64, 0 };
+    defaultFG1[1] = { 0.15f, 0.40f, up94::FGShape::SCurve, up94::FGJumpCondition::None, 0, 64, 0 };
+    defaultFG1[2] = { 0.95f, 0.35f, up94::FGShape::Log1, up94::FGJumpCondition::IfGateHeld, 1, 64, 0 };
+    defaultFG1[3] = { 0.00f, 0.60f, up94::FGShape::Exp2, up94::FGJumpCondition::None, 0, 64, 0 };
+    defaultFG1[4] = { 0.00f, 0.25f, up94::FGShape::Linear, up94::FGJumpCondition::None, 0, 64, 0 };
+    defaultFG1[5] = { 0.00f, 0.25f, up94::FGShape::Linear, up94::FGJumpCondition::None, 0, 64, 0 };
+    defaultFG1[6] = { 0.00f, 0.25f, up94::FGShape::Linear, up94::FGJumpCondition::None, 0, 64, 0 };
+    defaultFG1[7] = { 0.00f, 0.25f, up94::FGShape::Linear, up94::FGJumpCondition::None, 0, 64, 0 };
+
+    // FG2: Velocity-conditional jump demo ("Jump to seg 4 if velocity < 84")
+    defaultFG2[0] = { 0.70f, 0.05f, up94::FGShape::Log2, up94::FGJumpCondition::IfVelocityLessThan, 4, 84, 1 };
+    defaultFG2[1] = { 0.25f, 0.25f, up94::FGShape::Exp1, up94::FGJumpCondition::None, 0, 64, 0 };
+    defaultFG2[2] = { 0.50f, 0.35f, up94::FGShape::Linear, up94::FGJumpCondition::None, 0, 64, 0 };
+    defaultFG2[3] = { 0.00f, 0.50f, up94::FGShape::Exp2, up94::FGJumpCondition::None, 0, 64, 0 };
+    defaultFG2[4] = { 0.20f, 0.18f, up94::FGShape::SCurve, up94::FGJumpCondition::None, 0, 64, 0 };
+    defaultFG2[5] = { 0.00f, 0.40f, up94::FGShape::Linear, up94::FGJumpCondition::None, 0, 64, 0 };
+    defaultFG2[6] = { 0.00f, 0.20f, up94::FGShape::Linear, up94::FGJumpCondition::None, 0, 64, 0 };
+    defaultFG2[7] = { 0.00f, 0.20f, up94::FGShape::Linear, up94::FGJumpCondition::None, 0, 64, 0 };
+}
+
+juce::AudioProcessorValueTreeState::ParameterLayout UltraProteusAudioProcessor::createParams() {
+    std::vector<std::unique_ptr<juce::RangedAudioParameter>> p;
+    p.push_back(std::make_unique<juce::AudioParameterInt>("cubeIndex", "Z-Plane Cube", 0, 4, 1));
+    p.push_back(std::make_unique<juce::AudioParameterFloat>("freq", "Frequency", 0.0f, 1.0f, 0.45f));
+    p.push_back(std::make_unique<juce::AudioParameterFloat>("morph", "Morph", 0.0f, 1.0f, 0.20f));
+    p.push_back(std::make_unique<juce::AudioParameterFloat>("transform2", "Transform 2", 0.0f, 1.0f, 0.0f));
+    p.push_back(std::make_unique<juce::AudioParameterFloat>("drive", "Filter Drive", 0.25f, 3.0f, 1.0f));
+    p.push_back(std::make_unique<juce::AudioParameterFloat>("layerMix", "Layer Mix", 0.0f, 1.0f, 0.4f));
+    p.push_back(std::make_unique<juce::AudioParameterFloat>("lfo1Rate", "LFO 1 Rate", 0.05f, 18.0f, 1.6f));
+    p.push_back(std::make_unique<juce::AudioParameterFloat>("gain", "Master Gain", 0.0f, 1.0f, 0.25f));
+    return { p.begin(), p.end() };
+}
+
+void UltraProteusAudioProcessor::prepareToPlay(double sampleRate, int) {
+    for (auto& v : voices) {
+        v.prepare(sampleRate);
+    }
+}
+
+bool UltraProteusAudioProcessor::isBusesLayoutSupported(const BusesLayout& layouts) const {
+    return layouts.getMainOutputChannelSet() == juce::AudioChannelSet::stereo();
+}
+
+void UltraProteusAudioProcessor::loadUserSample(const juce::File& wavFile) {
+    std::unique_ptr<juce::AudioFormatReader> reader(formatManager.createReaderFor(wavFile));
+    if (reader == nullptr) return;
+    juce::AudioBuffer<float> tmp(1, static_cast<int>(reader->lengthInSamples));
+    reader->read(&tmp, 0, tmp.getNumSamples(), 0, true, false);
+    userSampleData.assign(tmp.getReadPointer(0), tmp.getReadPointer(0) + tmp.getNumSamples());
+    for (auto& v : voices) v.setUserSample(&userSampleData);
+}
+
+void UltraProteusAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midiMessages) {
+    juce::ScopedNoDenormals noDenormals;
+    buffer.clear();
+
+    up94::VoiceParams vp;
+    vp.cubeIndex  = static_cast<int>(apvts.getRawParameterValue("cubeIndex")->load());
+    vp.cube       = cubeLibrary.getCube(vp.cubeIndex);
+    vp.freq       = apvts.getRawParameterValue("freq")->load();
+    vp.morph      = apvts.getRawParameterValue("morph")->load();
+    vp.transform2 = apvts.getRawParameterValue("transform2")->load();
+    vp.drive      = apvts.getRawParameterValue("drive")->load();
+    vp.layerMix   = apvts.getRawParameterValue("layerMix")->load();
+    vp.lfo1RateHz = apvts.getRawParameterValue("lfo1Rate")->load();
+    vp.masterGain = apvts.getRawParameterValue("gain")->load();
+    vp.modMatrix  = &modMatrix;
+    vp.fg1Segs    = defaultFG1;
+    vp.fg2Segs    = defaultFG2;
+    if (!userSampleData.empty()) {
+        vp.primaryWave = static_cast<int>(up94::SampleOscillator::WaveType::UserSample);
+    }
+
+    for (const auto meta : midiMessages) {
+        const auto m = meta.getMessage();
+        if (m.isNoteOn()) {
+            auto& v = voices[nextVoiceIndex];
+            nextVoiceIndex = (nextVoiceIndex + 1) % kMaxVoices;
+            v.noteOn(m.getNoteNumber(), m.getFloatVelocity(), vp);
+        } else if (m.isNoteOff()) {
+            for (auto& v : voices) {
+                if (v.isActive() && v.getNote() == m.getNoteNumber()) v.noteOff();
+            }
+        } else if (m.isController() && m.getControllerNumber() == 1) {
+            modWheel = m.getControllerValue() / 127.0f;
+        } else if (m.isPitchWheel()) {
+            pitchBend = (m.getPitchWheelValue() - 8192) / 8192.0f;
+        }
+    }
+
+    auto* left = buffer.getWritePointer(0);
+    auto* right = buffer.getWritePointer(1);
+    const int n = buffer.getNumSamples();
+    for (int i = 0; i < n; ++i) {
+        float sum = 0.0f;
+        for (auto& v : voices) {
+            if (v.isActive()) sum += v.processSample(vp, modWheel, pitchBend);
+        }
+        left[i] = sum;
+        right[i] = sum;
+    }
+}
+
+juce::AudioProcessorEditor* UltraProteusAudioProcessor::createEditor() {
+    return new UltraProteusAudioProcessorEditor(*this);
+}
+
+void UltraProteusAudioProcessor::getStateInformation(juce::MemoryBlock& destData) {
+    auto state = apvts.copyState();
+    std::unique_ptr<juce::XmlElement> xml(state.createXml());
+    copyXmlToBinary(*xml, destData);
+}
+
+void UltraProteusAudioProcessor::setStateInformation(const void* data, int sizeInBytes) {
+    std::unique_ptr<juce::XmlElement> xml(getXmlFromBinary(data, sizeInBytes));
+    if (xml != nullptr && xml->hasTagName(apvts.state.getType())) {
+        apvts.replaceState(juce::ValueTree::fromXml(*xml));
+    }
+}
+
+juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter() {
+    return new UltraProteusAudioProcessor();
+}

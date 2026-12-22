@@ -1,0 +1,19 @@
+{
+  "name": "Example Vocal Formant Cube",
+  "category": "Vocal",
+  "corners": {
+    "description": "8 corners indexed [transform2: 0..1][morph: 0..1][freq: 0..1], each containing 7 second-order sections (biquads) in pole-radius/angle + zero-radius/angle form.",
+    "sampleRate": 44100,
+    "stages": 7,
+    "cornerFormat": [
+      {
+        "b0": 1.0,
+        "poleFreqHz": 700.0,
+        "poleQ": 8.0,
+        "zeroFreqHz": 1200.0,
+        "zeroQ": 0.0,
+        "zeroEnabled": false
+      }
+    ]
+  }
+}
