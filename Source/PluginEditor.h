@@ -49,8 +49,8 @@ private:
     juce::Slider auxDelay, auxA, auxH, auxD, auxS, auxR, auxAmt;
 
     // 10 Note-On + 10 Realtime PatchCords (Tab 1)
-    std::array<CordRow, 10> noteOnRows{};
-    std::array<CordRow, 10> realtimeRows{};
+    std::array<CordRow, 10> noteOnRows;
+    std::array<CordRow, 10> realtimeRows;
 
     std::vector<std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment>> sliderAtts;
     std::vector<std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment>> comboAtts;
