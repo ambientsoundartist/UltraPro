@@ -2,38 +2,89 @@
 
 #include <array>
 #include <cstdint>
+#include <algorithm>
 
 namespace up94 {
 
-enum class ModSource : uint8_t {
-    None = 0,
-    FunctionGen1,
-    FunctionGen2,
-    AuxEnv,
-    LFO1,
-    LFO2,
+// UltraProteus (FI434 Rev. A) separate 10 Note-On + 10 Realtime PatchCord Matrix.
+// Hardware rule: Morph Offset is the ONLY filter coordinate in Realtime;
+// Tone, Filter Freq (Transform 1), Transform 2, and Filter Level are Note-On only.
+
+enum class NoteOnSource : uint8_t {
+    Off = 0,
+    Key,
     Velocity,
-    KeyTrack,
+    PitchWheel,
+    ModWheel,
+    MidiA,
+    MidiB,
+    MidiC,
+    MidiD,
+    Count
+};
+
+enum class NoteOnDest : uint8_t {
+    Off = 0,
+    PriPitch,
+    SecPitch,
+    PriTone,
+    SecTone,
+    PriFilterFreq,
+    SecFilterFreq,
+    PriTransform2,
+    SecTransform2,
+    PriFilterLevel,
+    SecFilterLevel,
+    PriAttack,
+    SecAttack,
+    PriDecay,
+    SecDecay,
+    PriRelease,
+    SecRelease,
+    LayerMix,
+    Count
+};
+
+enum class RealtimeSource : uint8_t {
+    Off = 0,
+    PitchWheel,
     ModWheel,
     Aftertouch,
-    PitchWheel
+    LFO1,
+    LFO2,
+    FG1,
+    FG2,
+    AuxEnv,
+    MidiA,
+    MidiB,
+    MidiC,
+    MidiD,
+    Count
 };
 
-enum class ModDest : uint8_t {
-    None = 0,
-    FilterFreq,
-    FilterMorph,
-    FilterTransform2,
-    Pitch,
+enum class RealtimeDest : uint8_t {
+    Off = 0,
+    PriPitch,
+    SecPitch,
+    PriMorph,
+    SecMorph,
     AmpVolume,
-    AmpPan,
-    LFO1Rate
+    LayerMix,
+    LFO1Rate,
+    LFO2Rate,
+    Count
 };
 
-struct PatchCord {
-    ModSource source = ModSource::None;
-    ModDest dest = ModDest::None;
-    float amount = 0.0f; // -1.0 .. +1.0
+struct NoteOnCord {
+    NoteOnSource source = NoteOnSource::Off;
+    NoteOnDest dest = NoteOnDest::Off;
+    float amount = 0.0f; // -128 .. +127 (hardware scale)
+};
+
+struct RealtimeCord {
+    RealtimeSource source = RealtimeSource::Off;
+    RealtimeDest dest = RealtimeDest::Off;
+    float amount = 0.0f; // -128 .. +127 (hardware scale)
 };
 
 struct ModSourcesState {
@@ -47,38 +98,107 @@ struct ModSourcesState {
     float modWheel = 0.0f;
     float aftertouch = 0.0f;
     float pitchWheel = 0.0f;
+    float midiA = 0.0f;
+    float midiB = 0.0f;
+    float midiC = 0.0f;
+    float midiD = 0.0f;
 
-    float get(ModSource s) const noexcept {
+    float getNoteOn(NoteOnSource s) const noexcept {
         switch (s) {
-            case ModSource::FunctionGen1: return fg1;
-            case ModSource::FunctionGen2: return fg2;
-            case ModSource::AuxEnv:       return auxEnv;
-            case ModSource::LFO1:         return lfo1;
-            case ModSource::LFO2:         return lfo2;
-            case ModSource::Velocity:     return velocity;
-            case ModSource::KeyTrack:     return keyTrack;
-            case ModSource::ModWheel:     return modWheel;
-            case ModSource::Aftertouch:   return aftertouch;
-            case ModSource::PitchWheel:   return pitchWheel;
-            case ModSource::None:
-            default:                      return 0.0f;
+            case NoteOnSource::Key:        return keyTrack;
+            case NoteOnSource::Velocity:   return velocity;
+            case NoteOnSource::PitchWheel: return pitchWheel;
+            case NoteOnSource::ModWheel:   return modWheel;
+            case NoteOnSource::MidiA:      return midiA;
+            case NoteOnSource::MidiB:      return midiB;
+            case NoteOnSource::MidiC:      return midiC;
+            case NoteOnSource::MidiD:      return midiD;
+            case NoteOnSource::Off:
+            default:                       return 0.0f;
+        }
+    }
+
+    float getRealtime(RealtimeSource s) const noexcept {
+        switch (s) {
+            case RealtimeSource::PitchWheel: return pitchWheel;
+            case RealtimeSource::ModWheel:   return modWheel;
+            case RealtimeSource::Aftertouch: return aftertouch;
+            case RealtimeSource::LFO1:       return lfo1;
+            case RealtimeSource::LFO2:       return lfo2;
+            case RealtimeSource::FG1:        return fg1;
+            case RealtimeSource::FG2:        return fg2;
+            case RealtimeSource::AuxEnv:     return auxEnv;
+            case RealtimeSource::MidiA:      return midiA;
+            case RealtimeSource::MidiB:      return midiB;
+            case RealtimeSource::MidiC:      return midiC;
+            case RealtimeSource::MidiD:      return midiD;
+            case RealtimeSource::Off:
+            default:                         return 0.0f;
         }
     }
 };
 
 class ModMatrix {
 public:
-    static constexpr int kMaxCords = 12;
-    std::array<PatchCord, kMaxCords> cords{};
+    static constexpr int kNumNoteOnCords = 10;
+    static constexpr int kNumRealtimeCords = 10;
 
-    float sumFor(ModDest dest, const ModSourcesState& st) const noexcept {
+    std::array<NoteOnCord, kNumNoteOnCords> noteOnCords{};
+    std::array<RealtimeCord, kNumRealtimeCords> realtimeCords{};
+
+    float sumNoteOn(NoteOnDest dest, const ModSourcesState& st) const noexcept {
         float sum = 0.0f;
-        for (const auto& c : cords) {
-            if (c.dest == dest && c.source != ModSource::None) {
-                sum += st.get(c.source) * c.amount;
+        for (const auto& c : noteOnCords) {
+            if (c.dest == dest && c.source != NoteOnSource::Off && c.amount != 0.0f) {
+                sum += st.getNoteOn(c.source) * (c.amount / 127.0f);
             }
         }
         return sum;
+    }
+
+    float sumRealtime(RealtimeDest dest, const ModSourcesState& st) const noexcept {
+        float sum = 0.0f;
+        for (const auto& c : realtimeCords) {
+            if (c.dest == dest && c.source != RealtimeSource::Off && c.amount != 0.0f) {
+                sum += st.getRealtime(c.source) * (c.amount / 127.0f);
+            }
+        }
+        return sum;
+    }
+
+    static const char* noteOnSourceName(int i) noexcept {
+        static const char* kNames[] = {
+            "Off", "Key", "Velocity", "PitchWhl", "ModWhl",
+            "MIDI A (CC1)", "MIDI B (CC2)", "MIDI C (CC3)", "MIDI D (CC4)"
+        };
+        return kNames[std::clamp(i, 0, static_cast<int>(NoteOnSource::Count) - 1)];
+    }
+
+    static const char* noteOnDestName(int i) noexcept {
+        static const char* kNames[] = {
+            "Off", "Pri Pitch", "Sec Pitch", "Pri Tone*", "Sec Tone*",
+            "Pri Freq*", "Sec Freq*", "Pri Xform2*", "Sec Xform2*",
+            "Pri Level*", "Sec Level*", "Pri Attack*", "Sec Attack*",
+            "Pri Decay*", "Sec Decay*", "Pri Rel*", "Sec Rel*", "Layer Mix*"
+        };
+        return kNames[std::clamp(i, 0, static_cast<int>(NoteOnDest::Count) - 1)];
+    }
+
+    static const char* realtimeSourceName(int i) noexcept {
+        static const char* kNames[] = {
+            "Off", "PitchWhl", "ModWhl", "Aftertouch",
+            "LFO 1", "LFO 2", "FG 1", "FG 2", "Aux Env",
+            "MIDI A (CC1)", "MIDI B (CC2)", "MIDI C (CC3)", "MIDI D (CC4)"
+        };
+        return kNames[std::clamp(i, 0, static_cast<int>(RealtimeSource::Count) - 1)];
+    }
+
+    static const char* realtimeDestName(int i) noexcept {
+        static const char* kNames[] = {
+            "Off", "Pri Pitch", "Sec Pitch", "Pri Morph", "Sec Morph",
+            "Amp Vol", "Layer Mix", "LFO 1 Rate", "LFO 2 Rate"
+        };
+        return kNames[std::clamp(i, 0, static_cast<int>(RealtimeDest::Count) - 1)];
     }
 };
 

@@ -2,6 +2,7 @@
 
 #include <juce_audio_processors/juce_audio_processors.h>
 #include "PluginProcessor.h"
+#include <array>
 #include <vector>
 
 class UltraProteusAudioProcessorEditor : public juce::AudioProcessorEditor {
@@ -23,19 +24,33 @@ private:
         juce::Slider envA, envH, envD, envS, envR;
     };
 
+    struct CordRow {
+        juce::ComboBox srcBox;
+        juce::ComboBox dstBox;
+        juce::Slider amtSlider;
+    };
+
     void setupLayer(LayerWidgets& lw, const juce::String& prefix, bool isPrimary);
+    void setupCordMatrix();
     void layoutLayer(LayerWidgets& lw, int yTop);
+    void updateTabVisibility();
 
     UltraProteusAudioProcessor& processor;
+    int activeTab = 0; // 0 = LAYERS, 1 = PATCHCORDS
 
-    // Master strip
-    juce::Slider mixSlider, driveSlider, lfoSlider, gainSlider;
+    juce::TextButton tabLayersBtn { "LAYERS" };
+    juce::TextButton tabCordsBtn  { "PATCHCORDS (10+10)" };
 
-    // Independent layers
+    // Master strip (tall header so rotary knobs render full-size)
+    juce::Slider mixSlider, driveSlider, lfo1Slider, lfo2Slider, gainSlider;
+
+    // Independent layers + Aux DAHDSR (Tab 0)
     LayerWidgets pri, sec;
-
-    // Shared Aux DAHDSR strip
     juce::Slider auxDelay, auxA, auxH, auxD, auxS, auxR, auxAmt;
+
+    // 10 Note-On + 10 Realtime PatchCords (Tab 1)
+    std::array<CordRow, 10> noteOnRows{};
+    std::array<CordRow, 10> realtimeRows{};
 
     std::vector<std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment>> sliderAtts;
     std::vector<std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment>> comboAtts;

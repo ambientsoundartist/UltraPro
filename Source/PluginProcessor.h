@@ -50,7 +50,8 @@ public:
 
 private:
     static juce::AudioProcessorValueTreeState::ParameterLayout createParams();
-    void initDefaultPatchCordsAndFGs();
+    void initDefaultFGs();
+    void syncModMatrixFromAPVTS();
     bool readWavFile(const juce::File& wavFile, std::vector<float>& dest, double& outSampleRate);
 
     juce::AudioProcessorValueTreeState apvts;
@@ -61,8 +62,7 @@ private:
 
     std::array<up94::Voice, kMaxVoices> voices{};
     int nextVoiceIndex = 0;
-    float modWheel = 0.0f;
-    float pitchBend = 0.0f;
+    up94::GlobalMidiState midiState{};
 
     std::vector<float> primarySampleData;
     std::vector<float> secondarySampleData;
