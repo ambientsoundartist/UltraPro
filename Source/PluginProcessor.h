@@ -40,11 +40,18 @@ public:
     juce::AudioProcessorValueTreeState& getAPVTS() noexcept { return apvts; }
     const up94::ZPlaneCubeLibrary& getCubeLibrary() const noexcept { return cubeLibrary; }
 
-    void loadUserSample(const juce::File& wavFile);
+    void loadPrimarySample(const juce::File& wavFile);
+    void loadSecondarySample(const juce::File& wavFile);
+    void clearPrimarySample();
+    void clearSecondarySample();
+
+    juce::String getPrimarySampleName() const { return primarySampleName; }
+    juce::String getSecondarySampleName() const { return secondarySampleName; }
 
 private:
     static juce::AudioProcessorValueTreeState::ParameterLayout createParams();
     void initDefaultPatchCordsAndFGs();
+    bool readWavFile(const juce::File& wavFile, std::vector<float>& dest, double& outSampleRate);
 
     juce::AudioProcessorValueTreeState apvts;
     up94::ZPlaneCubeLibrary cubeLibrary;
@@ -57,7 +64,13 @@ private:
     float modWheel = 0.0f;
     float pitchBend = 0.0f;
 
-    std::vector<float> userSampleData;
+    std::vector<float> primarySampleData;
+    std::vector<float> secondarySampleData;
+    double primarySampleRate = 44100.0;
+    double secondarySampleRate = 44100.0;
+    juce::String primarySampleName { "(empty)" };
+    juce::String secondarySampleName { "(empty)" };
+
     juce::AudioFormatManager formatManager;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(UltraProteusAudioProcessor)

@@ -14,12 +14,10 @@ struct VoiceParams {
     float filterLevel = 1.0f;   // Note-On: Filter Level
     bool filterReverse = false; // Note-On: flips Morph, FreqTrk, and Transform 2
     float drive = 1.0f;
-    float layerMix = 0.5f;
+    float layerMix = 0.0f;      // 0.0 = Primary WAV only, 1.0 = Secondary WAV only
     float lfo1RateHz = 1.8f;
     float masterGain = 0.25f;
     int cubeIndex = 0;
-    int primaryWave = 0;
-    int secondaryWave = 1;
     const ZPlaneCube* cube = nullptr;
     const ModMatrix* modMatrix = nullptr;
     std::array<FGSegment, 8> fg1Segs{};
@@ -37,9 +35,18 @@ public:
         fg2.prepare(sampleRate);
     }
 
-    void setUserSample(const std::vector<float>* data) noexcept {
-        osc1.setUserSample(data);
-        osc2.setUserSample(data);
+    void setPrimarySample(const std::vector<float>* data, double sourceSampleRate = 44100.0) noexcept {
+        if (data != nullptr && !data->empty())
+            osc1.setSample(data, sourceSampleRate);
+        else
+            osc1.clearSample();
+    }
+
+    void setSecondarySample(const std::vector<float>* data, double sourceSampleRate = 44100.0) noexcept {
+        if (data != nullptr && !data->empty())
+            osc2.setSample(data, sourceSampleRate);
+        else
+            osc2.clearSample();
     }
 
     void noteOn(int midiNote, float vel01, const VoiceParams& vp, float modWheel = 0.0f, float pitchBend = 0.0f) noexcept {
@@ -49,8 +56,8 @@ public:
         ampEnv = 0.0f;
         gate = true;
         lfoPhase = 0.0;
-        osc1.noteOn(static_cast<float>(midiNote), static_cast<SampleOscillator::WaveType>(vp.primaryWave));
-        osc2.noteOn(static_cast<float>(midiNote) - 0.07f, static_cast<SampleOscillator::WaveType>(vp.secondaryWave));
+        osc1.noteOn(static_cast<float>(midiNote));
+        osc2.noteOn(static_cast<float>(midiNote));
 
         // UltraProteus hardware rule (FI434 Rev. A):
         // Latch Note-On filter parameters (FreqTrk, Transform 2, Filter Level, Reverse)

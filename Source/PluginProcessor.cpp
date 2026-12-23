@@ -48,9 +48,9 @@ juce::AudioProcessorValueTreeState::ParameterLayout UltraProteusAudioProcessor::
     p.push_back(std::make_unique<juce::AudioParameterFloat>("filterLevel", "Filter Level (Note-On)", 0.0f, 1.5f, 1.0f));
     p.push_back(std::make_unique<juce::AudioParameterBool>("filterReverse", "Filter Reverse", false));
     p.push_back(std::make_unique<juce::AudioParameterFloat>("drive", "Filter Drive", 0.25f, 3.0f, 1.0f));
-    p.push_back(std::make_unique<juce::AudioParameterFloat>("layerMix", "Layer Mix", 0.0f, 1.0f, 0.4f));
+    p.push_back(std::make_unique<juce::AudioParameterFloat>("layerMix", "Layer Mix", 0.0f, 1.0f, 0.0f));
     p.push_back(std::make_unique<juce::AudioParameterFloat>("lfo1Rate", "LFO 1 Rate", 0.05f, 25.0f, 1.6f));
-    p.push_back(std::make_unique<juce::AudioParameterFloat>("gain", "Master Gain", 0.0f, 1.0f, 0.25f));
+    p.push_back(std::make_unique<juce::AudioParameterFloat>("gain", "Master Gain", 0.0f, 1.0f, 0.35f));
     return { p.begin(), p.end() };
 }
 
@@ -64,13 +64,38 @@ bool UltraProteusAudioProcessor::isBusesLayoutSupported(const BusesLayout& layou
     return layouts.getMainOutputChannelSet() == juce::AudioChannelSet::stereo();
 }
 
-void UltraProteusAudioProcessor::loadUserSample(const juce::File& wavFile) {
+bool UltraProteusAudioProcessor::readWavFile(const juce::File& wavFile, std::vector<float>& dest, double& outSampleRate) {
     std::unique_ptr<juce::AudioFormatReader> reader(formatManager.createReaderFor(wavFile));
-    if (reader == nullptr) return;
+    if (reader == nullptr) return false;
     juce::AudioBuffer<float> tmp(1, static_cast<int>(reader->lengthInSamples));
     reader->read(&tmp, 0, tmp.getNumSamples(), 0, true, false);
-    userSampleData.assign(tmp.getReadPointer(0), tmp.getReadPointer(0) + tmp.getNumSamples());
-    for (auto& v : voices) v.setUserSample(&userSampleData);
+    dest.assign(tmp.getReadPointer(0), tmp.getReadPointer(0) + tmp.getNumSamples());
+    outSampleRate = reader->sampleRate > 0.0 ? reader->sampleRate : 44100.0;
+    return true;
+}
+
+void UltraProteusAudioProcessor::loadPrimarySample(const juce::File& wavFile) {
+    if (!readWavFile(wavFile, primarySampleData, primarySampleRate)) return;
+    primarySampleName = wavFile.getFileName();
+    for (auto& v : voices) v.setPrimarySample(&primarySampleData, primarySampleRate);
+}
+
+void UltraProteusAudioProcessor::loadSecondarySample(const juce::File& wavFile) {
+    if (!readWavFile(wavFile, secondarySampleData, secondarySampleRate)) return;
+    secondarySampleName = wavFile.getFileName();
+    for (auto& v : voices) v.setSecondarySample(&secondarySampleData, secondarySampleRate);
+}
+
+void UltraProteusAudioProcessor::clearPrimarySample() {
+    primarySampleData.clear();
+    primarySampleName = "(empty)";
+    for (auto& v : voices) v.setPrimarySample(nullptr);
+}
+
+void UltraProteusAudioProcessor::clearSecondarySample() {
+    secondarySampleData.clear();
+    secondarySampleName = "(empty)";
+    for (auto& v : voices) v.setSecondarySample(nullptr);
 }
 
 void UltraProteusAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midiMessages) {
@@ -92,9 +117,6 @@ void UltraProteusAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer, 
     vp.modMatrix     = &modMatrix;
     vp.fg1Segs       = defaultFG1;
     vp.fg2Segs       = defaultFG2;
-    if (!userSampleData.empty()) {
-        vp.primaryWave = static_cast<int>(up94::SampleOscillator::WaveType::UserSample);
-    }
 
     for (const auto meta : midiMessages) {
         const auto m = meta.getMessage();

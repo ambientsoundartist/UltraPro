@@ -2,7 +2,7 @@
 
 UltraProteusAudioProcessorEditor::UltraProteusAudioProcessorEditor(UltraProteusAudioProcessor& p)
     : AudioProcessorEditor(&p), processor(p) {
-    setSize(820, 336);
+    setSize(820, 368);
 
     const auto& cubes = processor.getCubeLibrary().getCubes();
     for (int i = 0; i < static_cast<int>(cubes.size()); ++i) {
@@ -42,13 +42,50 @@ UltraProteusAudioProcessorEditor::UltraProteusAudioProcessorEditor(UltraProteusA
     addAndMakeVisible(reverseBtn);
     reverseAtt = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment>(apvts, "filterReverse", reverseBtn);
 
-    addAndMakeVisible(loadWavBtn);
-    loadWavBtn.onClick = [this] {
-        auto chooser = std::make_shared<juce::FileChooser>("Select WAV sample", juce::File{}, "*.wav");
+    // Primary WAV slot
+    addAndMakeVisible(loadPriBtn);
+    addAndMakeVisible(clearPriBtn);
+    priLabel.setText(processor.getPrimarySampleName(), juce::dontSendNotification);
+    priLabel.setColour(juce::Label::textColourId, juce::Colours::lightgrey);
+    priLabel.setFont(juce::FontOptions(12.0f));
+    addAndMakeVisible(priLabel);
+
+    loadPriBtn.onClick = [this] {
+        auto chooser = std::make_shared<juce::FileChooser>("Select Primary WAV sample", juce::File{}, "*.wav");
         chooser->launchAsync(juce::FileBrowserComponent::openMode, [this, chooser](const juce::FileChooser& fc) {
             auto f = fc.getResult();
-            if (f.existsAsFile()) processor.loadUserSample(f);
+            if (f.existsAsFile()) {
+                processor.loadPrimarySample(f);
+                priLabel.setText(processor.getPrimarySampleName(), juce::dontSendNotification);
+            }
         });
+    };
+    clearPriBtn.onClick = [this] {
+        processor.clearPrimarySample();
+        priLabel.setText(processor.getPrimarySampleName(), juce::dontSendNotification);
+    };
+
+    // Secondary WAV slot
+    addAndMakeVisible(loadSecBtn);
+    addAndMakeVisible(clearSecBtn);
+    secLabel.setText(processor.getSecondarySampleName(), juce::dontSendNotification);
+    secLabel.setColour(juce::Label::textColourId, juce::Colours::lightgrey);
+    secLabel.setFont(juce::FontOptions(12.0f));
+    addAndMakeVisible(secLabel);
+
+    loadSecBtn.onClick = [this] {
+        auto chooser = std::make_shared<juce::FileChooser>("Select Secondary WAV sample", juce::File{}, "*.wav");
+        chooser->launchAsync(juce::FileBrowserComponent::openMode, [this, chooser](const juce::FileChooser& fc) {
+            auto f = fc.getResult();
+            if (f.existsAsFile()) {
+                processor.loadSecondarySample(f);
+                secLabel.setText(processor.getSecondarySampleName(), juce::dontSendNotification);
+            }
+        });
+    };
+    clearSecBtn.onClick = [this] {
+        processor.clearSecondarySample();
+        secLabel.setText(processor.getSecondarySampleName(), juce::dontSendNotification);
     };
 }
 
@@ -59,32 +96,46 @@ void UltraProteusAudioProcessorEditor::paint(juce::Graphics& g) {
     g.fillRoundedRectangle(20.0f, 18.0f, 780.0f, 54.0f, 6.0f);
     g.setColour(juce::Colour(0xff58e69a));
     g.setFont(juce::FontOptions(17.0f, juce::Font::bold));
-    g.drawText("E-MU ULTRAPROTEUS Z-PLANE v0.2.0  //  14-POLE CUBE + DUAL FG", 34, 24, 540, 42, juce::Justification::centredLeft);
+    g.drawText("E-MU ULTRAPROTEUS Z-PLANE v0.2.1  //  DUAL WAV + 14-POLE CUBE", 34, 24, 540, 42, juce::Justification::centredLeft);
 
     // Knob labels (* = Note-On latched per hardware spec)
     g.setFont(juce::FontOptions(12.0f));
     const char* labels[] = { "FREQ*", "MORPH", "XFORM 2*", "LEVEL*", "DRIVE", "MIX", "LFO 1", "GAIN" };
     for (int i = 0; i < 8; ++i) {
         g.setColour(i == 1 ? juce::Colour(0xff58e69a) : juce::Colours::lightgrey);
-        g.drawText(labels[i], 28 + i * 96, 118, 86, 18, juce::Justification::centred);
+        g.drawText(labels[i], 28 + i * 96, 108, 86, 18, juce::Justification::centred);
     }
+
+    // Dual WAV slot backdrop
+    g.setColour(juce::Colour(0xff252930));
+    g.fillRoundedRectangle(20.0f, 244.0f, 780.0f, 82.0f, 6.0f);
 
     g.setColour(juce::Colours::grey);
     g.setFont(juce::FontOptions(11.0f));
-    g.drawText("* Latched at Note-On  |  MORPH is Realtime", 360, 274, 430, 20, juce::Justification::centredRight);
+    g.drawText("* Latched at Note-On  |  MORPH is Realtime  |  MIX: 0.00 = Primary, 1.00 = Secondary",
+               28, 336, 764, 20, juce::Justification::centredRight);
 }
 
 void UltraProteusAudioProcessorEditor::resized() {
     cubeBox.setBounds(606, 32, 178, 26);
-    freqSlider.setBounds(28, 138, 86, 92);
-    morphSlider.setBounds(124, 138, 86, 92);
-    t2Slider.setBounds(220, 138, 86, 92);
-    levelSlider.setBounds(316, 138, 86, 92);
-    driveSlider.setBounds(412, 138, 86, 92);
-    mixSlider.setBounds(508, 138, 86, 92);
-    lfoSlider.setBounds(604, 138, 86, 92);
-    gainSlider.setBounds(700, 138, 86, 92);
+    freqSlider.setBounds(28, 128, 86, 92);
+    morphSlider.setBounds(124, 128, 86, 92);
+    t2Slider.setBounds(220, 128, 86, 92);
+    levelSlider.setBounds(316, 128, 86, 92);
+    driveSlider.setBounds(412, 128, 86, 92);
+    mixSlider.setBounds(508, 128, 86, 92);
+    lfoSlider.setBounds(604, 128, 86, 92);
+    gainSlider.setBounds(700, 128, 86, 92);
 
-    loadWavBtn.setBounds(28, 268, 152, 30);
-    reverseBtn.setBounds(196, 268, 150, 30);
+    // Primary WAV row
+    loadPriBtn.setBounds(34, 256, 156, 26);
+    clearPriBtn.setBounds(194, 256, 28, 26);
+    priLabel.setBounds(230, 256, 340, 26);
+
+    // Secondary WAV row
+    loadSecBtn.setBounds(34, 290, 156, 26);
+    clearSecBtn.setBounds(194, 290, 28, 26);
+    secLabel.setBounds(230, 290, 340, 26);
+
+    reverseBtn.setBounds(624, 272, 156, 28);
 }

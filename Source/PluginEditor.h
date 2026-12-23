@@ -17,7 +17,14 @@ private:
     juce::ComboBox cubeBox;
     juce::Slider freqSlider, morphSlider, t2Slider, levelSlider, driveSlider, mixSlider, lfoSlider, gainSlider;
     juce::ToggleButton reverseBtn { "Filter Reverse" };
-    juce::TextButton loadWavBtn { "Load WAV Sample" };
+
+    juce::TextButton loadPriBtn { "Load Primary WAV" };
+    juce::TextButton clearPriBtn { "X" };
+    juce::Label priLabel;
+
+    juce::TextButton loadSecBtn { "Load Secondary WAV" };
+    juce::TextButton clearSecBtn { "X" };
+    juce::Label secLabel;
 
     std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment> cubeAtt;
     std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> freqAtt, morphAtt, t2Att, levelAtt, driveAtt, mixAtt, lfoAtt, gainAtt;
