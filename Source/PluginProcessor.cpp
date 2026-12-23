@@ -10,13 +10,14 @@ UltraProteusAudioProcessor::UltraProteusAudioProcessor()
 
 void UltraProteusAudioProcessor::initDefaultPatchCordsAndFGs() {
     // Classic UltraProteus routing respecting Note-On vs Realtime hardware rules:
-    // Realtime: FG1 + LFO1 modulate Z-Plane Morph Offset continuously
+    // Realtime: FG1 + LFO1 + Aux DAHDSR modulate Z-Plane Morph Offset continuously
     // Note-On:  KeyTrack + Velocity latch Filter Freq (Transform 1), ModWheel latches Transform 2
-    modMatrix.cords[0] = { up94::ModSource::FunctionGen1, up94::ModDest::FilterMorph,      0.75f };
-    modMatrix.cords[1] = { up94::ModSource::LFO1,         up94::ModDest::FilterMorph,      0.16f };
-    modMatrix.cords[2] = { up94::ModSource::KeyTrack,     up94::ModDest::FilterFreq,       0.35f };
-    modMatrix.cords[3] = { up94::ModSource::Velocity,     up94::ModDest::FilterFreq,       0.20f };
-    modMatrix.cords[4] = { up94::ModSource::ModWheel,     up94::ModDest::FilterTransform2, 1.0f  };
+    modMatrix.cords[0] = { up94::ModSource::FunctionGen1, up94::ModDest::FilterMorph,      0.65f };
+    modMatrix.cords[1] = { up94::ModSource::LFO1,         up94::ModDest::FilterMorph,      0.14f };
+    modMatrix.cords[2] = { up94::ModSource::AuxEnv,       up94::ModDest::FilterMorph,      0.55f };
+    modMatrix.cords[3] = { up94::ModSource::KeyTrack,     up94::ModDest::FilterFreq,       0.35f };
+    modMatrix.cords[4] = { up94::ModSource::Velocity,     up94::ModDest::FilterFreq,       0.20f };
+    modMatrix.cords[5] = { up94::ModSource::ModWheel,     up94::ModDest::FilterTransform2, 1.0f  };
 
     // FG1: 8-stage morph sweep with conditional loop while gate is held
     defaultFG1[0] = { 0.85f, 0.12f, up94::FGShape::Exp1, up94::FGJumpCondition::None, 0, 64, 0 };
@@ -41,16 +42,50 @@ void UltraProteusAudioProcessor::initDefaultPatchCordsAndFGs() {
 
 juce::AudioProcessorValueTreeState::ParameterLayout UltraProteusAudioProcessor::createParams() {
     std::vector<std::unique_ptr<juce::RangedAudioParameter>> p;
-    p.push_back(std::make_unique<juce::AudioParameterInt>("cubeIndex", "Z-Plane Cube", 0, 11, 1));
-    p.push_back(std::make_unique<juce::AudioParameterFloat>("freq", "Frequency (Note-On)", 0.0f, 1.0f, 0.45f));
-    p.push_back(std::make_unique<juce::AudioParameterFloat>("morph", "Morph (Realtime)", 0.0f, 1.0f, 0.20f));
-    p.push_back(std::make_unique<juce::AudioParameterFloat>("transform2", "Transform 2 (Note-On)", 0.0f, 1.0f, 0.0f));
-    p.push_back(std::make_unique<juce::AudioParameterFloat>("filterLevel", "Filter Level (Note-On)", 0.0f, 1.5f, 1.0f));
-    p.push_back(std::make_unique<juce::AudioParameterBool>("filterReverse", "Filter Reverse", false));
-    p.push_back(std::make_unique<juce::AudioParameterFloat>("drive", "Filter Drive", 0.25f, 3.0f, 1.0f));
+
+    // Master / Global
     p.push_back(std::make_unique<juce::AudioParameterFloat>("layerMix", "Layer Mix", 0.0f, 1.0f, 0.0f));
+    p.push_back(std::make_unique<juce::AudioParameterFloat>("drive", "Filter Drive", 0.25f, 3.0f, 1.0f));
     p.push_back(std::make_unique<juce::AudioParameterFloat>("lfo1Rate", "LFO 1 Rate", 0.05f, 25.0f, 1.6f));
     p.push_back(std::make_unique<juce::AudioParameterFloat>("gain", "Master Gain", 0.0f, 1.0f, 0.35f));
+
+    // Primary Layer: LP Tone + Z-Plane + Alt Vol AHDSR (0..99)
+    p.push_back(std::make_unique<juce::AudioParameterInt>("priCube", "Pri Cube", 0, 11, 1));
+    p.push_back(std::make_unique<juce::AudioParameterFloat>("priTone", "Pri Tone*", 0.0f, 1.0f, 1.0f));
+    p.push_back(std::make_unique<juce::AudioParameterFloat>("priFreq", "Pri Freq*", 0.0f, 1.0f, 0.45f));
+    p.push_back(std::make_unique<juce::AudioParameterFloat>("priMorph", "Pri Morph", 0.0f, 1.0f, 0.20f));
+    p.push_back(std::make_unique<juce::AudioParameterFloat>("priXform2", "Pri Xform2*", 0.0f, 1.0f, 0.0f));
+    p.push_back(std::make_unique<juce::AudioParameterFloat>("priLevel", "Pri Level*", 0.0f, 1.5f, 1.0f));
+    p.push_back(std::make_unique<juce::AudioParameterBool>("priReverse", "Pri Reverse", false));
+    p.push_back(std::make_unique<juce::AudioParameterFloat>("priA", "Pri Attack", 0.0f, 99.0f, 2.0f));
+    p.push_back(std::make_unique<juce::AudioParameterFloat>("priH", "Pri Hold", 0.0f, 99.0f, 0.0f));
+    p.push_back(std::make_unique<juce::AudioParameterFloat>("priD", "Pri Decay", 0.0f, 99.0f, 35.0f));
+    p.push_back(std::make_unique<juce::AudioParameterFloat>("priS", "Pri Sustain", 0.0f, 99.0f, 85.0f));
+    p.push_back(std::make_unique<juce::AudioParameterFloat>("priR", "Pri Release", 0.0f, 99.0f, 28.0f));
+
+    // Secondary Layer: LP Tone + Z-Plane + Alt Vol AHDSR (0..99)
+    p.push_back(std::make_unique<juce::AudioParameterInt>("secCube", "Sec Cube", 0, 11, 0));
+    p.push_back(std::make_unique<juce::AudioParameterFloat>("secTone", "Sec Tone*", 0.0f, 1.0f, 0.85f));
+    p.push_back(std::make_unique<juce::AudioParameterFloat>("secFreq", "Sec Freq*", 0.0f, 1.0f, 0.55f));
+    p.push_back(std::make_unique<juce::AudioParameterFloat>("secMorph", "Sec Morph", 0.0f, 1.0f, 0.35f));
+    p.push_back(std::make_unique<juce::AudioParameterFloat>("secXform2", "Sec Xform2*", 0.0f, 1.0f, 0.0f));
+    p.push_back(std::make_unique<juce::AudioParameterFloat>("secLevel", "Sec Level*", 0.0f, 1.5f, 1.0f));
+    p.push_back(std::make_unique<juce::AudioParameterBool>("secReverse", "Sec Reverse", false));
+    p.push_back(std::make_unique<juce::AudioParameterFloat>("secA", "Sec Attack", 0.0f, 99.0f, 12.0f));
+    p.push_back(std::make_unique<juce::AudioParameterFloat>("secH", "Sec Hold", 0.0f, 99.0f, 0.0f));
+    p.push_back(std::make_unique<juce::AudioParameterFloat>("secD", "Sec Decay", 0.0f, 99.0f, 45.0f));
+    p.push_back(std::make_unique<juce::AudioParameterFloat>("secS", "Sec Sustain", 0.0f, 99.0f, 75.0f));
+    p.push_back(std::make_unique<juce::AudioParameterFloat>("secR", "Sec Release", 0.0f, 99.0f, 40.0f));
+
+    // Shared Aux DAHDSR Envelope (Delay 0..127, A/H/D/S/R 0..99, Amount -1..+1)
+    p.push_back(std::make_unique<juce::AudioParameterFloat>("auxDelay", "Aux Delay", 0.0f, 127.0f, 0.0f));
+    p.push_back(std::make_unique<juce::AudioParameterFloat>("auxA", "Aux Attack", 0.0f, 99.0f, 20.0f));
+    p.push_back(std::make_unique<juce::AudioParameterFloat>("auxH", "Aux Hold", 0.0f, 99.0f, 0.0f));
+    p.push_back(std::make_unique<juce::AudioParameterFloat>("auxD", "Aux Decay", 0.0f, 99.0f, 50.0f));
+    p.push_back(std::make_unique<juce::AudioParameterFloat>("auxS", "Aux Sustain", 0.0f, 99.0f, 0.0f));
+    p.push_back(std::make_unique<juce::AudioParameterFloat>("auxR", "Aux Release", 0.0f, 99.0f, 30.0f));
+    p.push_back(std::make_unique<juce::AudioParameterFloat>("auxAmt", "Aux Amount", -1.0f, 1.0f, 0.0f));
+
     return { p.begin(), p.end() };
 }
 
@@ -102,21 +137,41 @@ void UltraProteusAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer, 
     juce::ScopedNoDenormals noDenormals;
     buffer.clear();
 
+    auto loadF = [this](const char* id) { return apvts.getRawParameterValue(id)->load(); };
+
     up94::VoiceParams vp;
-    vp.cubeIndex     = static_cast<int>(apvts.getRawParameterValue("cubeIndex")->load());
-    vp.cube          = cubeLibrary.getCube(vp.cubeIndex);
-    vp.freq          = apvts.getRawParameterValue("freq")->load();
-    vp.morph         = apvts.getRawParameterValue("morph")->load();
-    vp.transform2    = apvts.getRawParameterValue("transform2")->load();
-    vp.filterLevel   = apvts.getRawParameterValue("filterLevel")->load();
-    vp.filterReverse = apvts.getRawParameterValue("filterReverse")->load() > 0.5f;
-    vp.drive         = apvts.getRawParameterValue("drive")->load();
-    vp.layerMix      = apvts.getRawParameterValue("layerMix")->load();
-    vp.lfo1RateHz    = apvts.getRawParameterValue("lfo1Rate")->load();
-    vp.masterGain    = apvts.getRawParameterValue("gain")->load();
-    vp.modMatrix     = &modMatrix;
-    vp.fg1Segs       = defaultFG1;
-    vp.fg2Segs       = defaultFG2;
+    vp.layerMix   = loadF("layerMix");
+    vp.drive      = loadF("drive");
+    vp.lfo1RateHz = loadF("lfo1Rate");
+    vp.masterGain = loadF("gain");
+    vp.modMatrix  = &modMatrix;
+    vp.fg1Segs    = defaultFG1;
+    vp.fg2Segs    = defaultFG2;
+
+    // Primary layer params
+    vp.primary.cubeIndex     = static_cast<int>(loadF("priCube"));
+    vp.primary.cube          = cubeLibrary.getCube(vp.primary.cubeIndex);
+    vp.primary.tone          = loadF("priTone");
+    vp.primary.freq          = loadF("priFreq");
+    vp.primary.morph         = loadF("priMorph");
+    vp.primary.transform2    = loadF("priXform2");
+    vp.primary.filterLevel   = loadF("priLevel");
+    vp.primary.filterReverse = loadF("priReverse") > 0.5f;
+    vp.primary.ampEnv        = { 0.0f, loadF("priA"), loadF("priH"), loadF("priD"), loadF("priS"), loadF("priR"), 1.0f };
+
+    // Secondary layer params
+    vp.secondary.cubeIndex     = static_cast<int>(loadF("secCube"));
+    vp.secondary.cube          = cubeLibrary.getCube(vp.secondary.cubeIndex);
+    vp.secondary.tone          = loadF("secTone");
+    vp.secondary.freq          = loadF("secFreq");
+    vp.secondary.morph         = loadF("secMorph");
+    vp.secondary.transform2    = loadF("secXform2");
+    vp.secondary.filterLevel   = loadF("secLevel");
+    vp.secondary.filterReverse = loadF("secReverse") > 0.5f;
+    vp.secondary.ampEnv        = { 0.0f, loadF("secA"), loadF("secH"), loadF("secD"), loadF("secS"), loadF("secR"), 1.0f };
+
+    // Shared Aux DAHDSR params
+    vp.auxEnv = { loadF("auxDelay"), loadF("auxA"), loadF("auxH"), loadF("auxD"), loadF("auxS"), loadF("auxR"), loadF("auxAmt") };
 
     for (const auto meta : midiMessages) {
         const auto m = meta.getMessage();

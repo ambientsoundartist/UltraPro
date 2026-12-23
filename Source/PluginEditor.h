@@ -2,6 +2,7 @@
 
 #include <juce_audio_processors/juce_audio_processors.h>
 #include "PluginProcessor.h"
+#include <vector>
 
 class UltraProteusAudioProcessorEditor : public juce::AudioProcessorEditor {
 public:
@@ -12,23 +13,33 @@ public:
     void resized() override;
 
 private:
+    struct LayerWidgets {
+        juce::ComboBox cubeBox;
+        juce::ToggleButton revBtn { "Rev" };
+        juce::TextButton loadBtn { "Load WAV" };
+        juce::TextButton clearBtn { "X" };
+        juce::Label fileLabel;
+        juce::Slider tone, freq, morph, xform2, level;
+        juce::Slider envA, envH, envD, envS, envR;
+    };
+
+    void setupLayer(LayerWidgets& lw, const juce::String& prefix, bool isPrimary);
+    void layoutLayer(LayerWidgets& lw, int yTop);
+
     UltraProteusAudioProcessor& processor;
 
-    juce::ComboBox cubeBox;
-    juce::Slider freqSlider, morphSlider, t2Slider, levelSlider, driveSlider, mixSlider, lfoSlider, gainSlider;
-    juce::ToggleButton reverseBtn { "Filter Reverse" };
+    // Master strip
+    juce::Slider mixSlider, driveSlider, lfoSlider, gainSlider;
 
-    juce::TextButton loadPriBtn { "Load Primary WAV" };
-    juce::TextButton clearPriBtn { "X" };
-    juce::Label priLabel;
+    // Independent layers
+    LayerWidgets pri, sec;
 
-    juce::TextButton loadSecBtn { "Load Secondary WAV" };
-    juce::TextButton clearSecBtn { "X" };
-    juce::Label secLabel;
+    // Shared Aux DAHDSR strip
+    juce::Slider auxDelay, auxA, auxH, auxD, auxS, auxR, auxAmt;
 
-    std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment> cubeAtt;
-    std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> freqAtt, morphAtt, t2Att, levelAtt, driveAtt, mixAtt, lfoAtt, gainAtt;
-    std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> reverseAtt;
+    std::vector<std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment>> sliderAtts;
+    std::vector<std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment>> comboAtts;
+    std::vector<std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment>> buttonAtts;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(UltraProteusAudioProcessorEditor)
 };
