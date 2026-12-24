@@ -69,14 +69,15 @@ private:
     FaceplateContent content;
     LiveScopes liveScopes;
 
-    int activeTab = 0; // 0 = LAYERS, 1 = PATCHCORDS, 2 = FUNC GENS, 3 = SCOPES, 4 = FX A/B
+    int activeTab = 0; // 0 = LAYERS, 1 = PATCHCORDS, 2 = FUNC GENS, 3 = SCOPES, 4 = FX A/B, 5 = PRESETS
     int activeFG = 0;  // 0 = FG1, 1 = FG2
 
     juce::TextButton tabLayersBtn { "LAYERS" };
     juce::TextButton tabCordsBtn  { "PATCHCORDS" };
     juce::TextButton tabFGBtn     { "FUNC GENS" };
     juce::TextButton tabScopesBtn { "SCOPES" };
-    juce::TextButton tabFXBtn     { "FX A/B" };
+    juce::TextButton tabFXBtn      { "FX A/B" };
+    juce::TextButton tabPresetsBtn { "PRESETS" };
 
     juce::TextButton fg1Btn { "FG 1" };
     juce::TextButton fg2Btn { "FG 2" };
@@ -91,6 +92,54 @@ private:
     juce::Slider fxAMix, fxAParam, fxAFb;
     juce::Slider fxBMix, fxBParam, fxBFb;
     juce::Slider fxBtoA;
+
+    void loadSelectedPreset();
+    void saveCurrentPreset();
+    void deleteSelectedPreset();
+    void refreshPresetList();
+
+    class PresetListModel : public juce::ListBoxModel {
+    public:
+        explicit PresetListModel(UltraProteusAudioProcessorEditor& o) : owner(o) {}
+        int getNumRows() override { return owner.processor.getPresetManager().getPresetFiles().size(); }
+        void paintListBoxItem(int row, juce::Graphics& g, int w, int h, bool selected) override {
+            if (selected) {
+                g.setColour(juce::Colour(0xff285c14));
+                g.fillRect(0, 0, w, h);
+            } else if (row % 2 == 1) {
+                g.setColour(juce::Colour(0x14ffffff));
+                g.fillRect(0, 0, w, h);
+            }
+            const auto& files = owner.processor.getPresetManager().getPresetFiles();
+            if (row >= 0 && row < files.size()) {
+                g.setColour(selected ? juce::Colour(0xff84fa22) : juce::Colour(0xffe0e4e8));
+                g.setFont(juce::FontOptions(12.5f, selected ? juce::Font::bold : juce::Font::plain));
+                g.drawText(files[row].getFileNameWithoutExtension(), 12, 0, w - 24, h, juce::Justification::centredLeft);
+            }
+        }
+        void selectedRowsChanged(int lastRow) override {
+            const auto& files = owner.processor.getPresetManager().getPresetFiles();
+            if (lastRow >= 0 && lastRow < files.size())
+                owner.presetNameEdit.setText(files[lastRow].getFileNameWithoutExtension(), juce::dontSendNotification);
+        }
+        void listBoxItemDoubleClicked(int row, const juce::MouseEvent&) override {
+            owner.presetListBox.selectRow(row);
+            owner.loadSelectedPreset();
+        }
+    private:
+        UltraProteusAudioProcessorEditor& owner;
+    };
+
+    PresetListModel presetListModel { *this };
+    juce::TextEditor presetNameEdit;
+    juce::TextButton presetSaveBtn    { "SAVE" };
+    juce::TextButton presetLoadBtn    { "LOAD" };
+    juce::TextButton presetDeleteBtn  { "DELETE" };
+    juce::TextButton presetRefreshBtn { "REFRESH" };
+    juce::TextButton presetOpenDirBtn { "OPEN DIR" };
+    juce::ToggleButton presetCopyWavsBtn { "COPY WAVS" };
+    juce::ListBox presetListBox;
+    juce::Label presetStatusLabel;
 
     // Note: NO {} initializers (MSVC rejects explicit ComboBox default ctor in list-init)
     std::array<CordRow, 10> noteOnRows;

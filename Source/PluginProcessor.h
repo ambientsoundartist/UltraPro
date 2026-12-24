@@ -5,6 +5,7 @@
 #include "DSP/Voice.h"
 #include "DSP/ZPlaneCubeLibrary.h"
 #include "DSP/DualEffects.h"
+#include "PresetManager.h"
 #include <array>
 #include <atomic>
 #include <vector>
@@ -59,6 +60,8 @@ public:
     juce::AudioProcessorValueTreeState& getAPVTS() noexcept { return apvts; }
     const up94::ZPlaneCubeLibrary& getCubeLibrary() const noexcept { return cubeLibrary; }
     const ScopeTelemetry& getScopeTelemetry() const noexcept { return telemetry; }
+    PresetManager& getPresetManager() noexcept { return presetManager; }
+    const PresetManager& getPresetManager() const noexcept { return presetManager; }
 
     void loadPrimarySample(const juce::File& wavFile);
     void loadSecondarySample(const juce::File& wavFile);
@@ -67,6 +70,8 @@ public:
 
     juce::String getPrimarySampleName() const { return primarySampleName; }
     juce::String getSecondarySampleName() const { return secondarySampleName; }
+    juce::String getPrimarySamplePath() const { return primarySamplePath; }
+    juce::String getSecondarySamplePath() const { return secondarySamplePath; }
 
 private:
     static juce::AudioProcessorValueTreeState::ParameterLayout createParams();
@@ -85,6 +90,7 @@ private:
     up94::GlobalMidiState midiState{};
     ScopeTelemetry telemetry{};
     up94::DualEffects dualFX;
+    PresetManager presetManager;
 
     std::vector<float> primarySampleData;
     std::vector<float> secondarySampleData;
@@ -92,6 +98,8 @@ private:
     double secondarySampleRate = 44100.0;
     juce::String primarySampleName { "(empty)" };
     juce::String secondarySampleName { "(empty)" };
+    juce::String primarySamplePath;
+    juce::String secondarySamplePath;
 
     juce::AudioFormatManager formatManager;
 

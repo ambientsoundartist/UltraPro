@@ -27,12 +27,14 @@ UltraProteusAudioProcessorEditor::UltraProteusAudioProcessorEditor(UltraProteusA
     content.addAndMakeVisible(tabFGBtn);
     content.addAndMakeVisible(tabScopesBtn);
     content.addAndMakeVisible(tabFXBtn);
+    content.addAndMakeVisible(tabPresetsBtn);
     content.addChildComponent(liveScopes);
     tabLayersBtn.onClick = [this] { activeTab = 0; updateTabVisibility(); content.repaint(); };
     tabCordsBtn.onClick  = [this] { activeTab = 1; updateTabVisibility(); content.repaint(); };
     tabFGBtn.onClick     = [this] { activeTab = 2; updateTabVisibility(); content.repaint(); };
     tabScopesBtn.onClick = [this] { activeTab = 3; updateTabVisibility(); content.repaint(); };
-    tabFXBtn.onClick     = [this] { activeTab = 4; updateTabVisibility(); content.repaint(); };
+    tabFXBtn.onClick      = [this] { activeTab = 4; updateTabVisibility(); content.repaint(); };
+    tabPresetsBtn.onClick = [this] { activeTab = 5; refreshPresetList(); updateTabVisibility(); content.repaint(); };
 
     content.addChildComponent(fg1Btn);
     content.addChildComponent(fg2Btn);
@@ -81,14 +83,60 @@ UltraProteusAudioProcessorEditor::UltraProteusAudioProcessorEditor(UltraProteusA
     fxBtoA.setTextBoxStyle(juce::Slider::TextBoxRight, false, 48, 22);
     content.addChildComponent(fxBtoA);
     sliderAtts.push_back(std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment>(apvts, "fxBtoA", fxBtoA));
+
+    // Setup v0.6.1 Preset Library widgets
+    presetNameEdit.setTextToShowWhenEmpty("Enter preset name...", juce::Colour(0xff77808a));
+    presetNameEdit.setColour(juce::TextEditor::backgroundColourId, juce::Colour(0xff141618));
+    presetNameEdit.setColour(juce::TextEditor::textColourId, juce::Colour(0xffeef1f4));
+    presetNameEdit.setColour(juce::TextEditor::outlineColourId, juce::Colour(0xff3a4048));
+    presetNameEdit.setFont(juce::FontOptions(13.0f));
+    content.addChildComponent(presetNameEdit);
+
+    content.addChildComponent(presetSaveBtn);
+    content.addChildComponent(presetLoadBtn);
+    content.addChildComponent(presetDeleteBtn);
+    content.addChildComponent(presetRefreshBtn);
+    content.addChildComponent(presetOpenDirBtn);
+    presetCopyWavsBtn.setToggleState(true, juce::dontSendNotification);
+    content.addChildComponent(presetCopyWavsBtn);
+
+    presetListBox.setModel(&presetListModel);
+    presetListBox.setRowHeight(24);
+    presetListBox.setColour(juce::ListBox::backgroundColourId, juce::Colour(0xff111316));
+    presetListBox.setColour(juce::ListBox::outlineColourId, juce::Colour(0xff333840));
+    presetListBox.setOutlineThickness(1);
+    content.addChildComponent(presetListBox);
+
+    presetStatusLabel.setColour(juce::Label::textColourId, juce::Colour(0xff9aa1aa));
+    presetStatusLabel.setFont(juce::FontOptions(11.0f));
+    presetStatusLabel.setText("Library: " + PresetManager::getPresetsDir().getFullPathName(), juce::dontSendNotification);
+    content.addChildComponent(presetStatusLabel);
+
+    presetSaveBtn.onClick    = [this] { saveCurrentPreset(); };
+    presetLoadBtn.onClick    = [this] { loadSelectedPreset(); };
+    presetDeleteBtn.onClick  = [this] { deleteSelectedPreset(); };
+    presetRefreshBtn.onClick = [this] { refreshPresetList(); };
+    presetOpenDirBtn.onClick = [] { PresetManager::ensureFoldersExist(); PresetManager::getPresetsDir().revealToUser(); };
     updateTabVisibility();
 
     // Lay out all child widgets at fixed base coordinates inside `content`
-    tabLayersBtn.setBounds(28, 70, 72, 22);
-    tabCordsBtn.setBounds(105, 70, 96, 22);
-    tabFGBtn.setBounds(206, 70, 88, 22);
-    tabScopesBtn.setBounds(299, 70, 68, 22);
-    tabFXBtn.setBounds(372, 70, 66, 22);
+    tabLayersBtn.setBounds(28, 70, 64, 22);
+    tabCordsBtn.setBounds(96, 70, 88, 22);
+    tabFGBtn.setBounds(188, 70, 78, 22);
+    tabScopesBtn.setBounds(270, 70, 60, 22);
+    tabFXBtn.setBounds(334, 70, 56, 22);
+    tabPresetsBtn.setBounds(394, 70, 70, 22);
+
+    // PRESETS tab layout
+    presetNameEdit.setBounds(38, 152, 250, 26);
+    presetSaveBtn.setBounds(296, 152, 74, 26);
+    presetLoadBtn.setBounds(376, 152, 74, 26);
+    presetDeleteBtn.setBounds(456, 152, 74, 26);
+    presetRefreshBtn.setBounds(536, 152, 78, 26);
+    presetOpenDirBtn.setBounds(620, 152, 82, 26);
+    presetCopyWavsBtn.setBounds(710, 152, 118, 26);
+    presetListBox.setBounds(38, 192, 824, 314);
+    presetStatusLabel.setBounds(38, 514, 824, 24);
     liveScopes.setBounds(20, 110, 860, 446);
 
     // FX A/B panel layout
@@ -307,7 +355,17 @@ void UltraProteusAudioProcessorEditor::updateTabVisibility() {
     const bool showCords  = (activeTab == 1);
     const bool showFG     = (activeTab == 2);
     const bool showScopes = (activeTab == 3);
-    const bool showFX     = (activeTab == 4);
+    const bool showFX      = (activeTab == 4);
+    const bool showPresets = (activeTab == 5);
+    presetNameEdit.setVisible(showPresets);
+    presetSaveBtn.setVisible(showPresets);
+    presetLoadBtn.setVisible(showPresets);
+    presetDeleteBtn.setVisible(showPresets);
+    presetRefreshBtn.setVisible(showPresets);
+    presetOpenDirBtn.setVisible(showPresets);
+    presetCopyWavsBtn.setVisible(showPresets);
+    presetListBox.setVisible(showPresets);
+    presetStatusLabel.setVisible(showPresets);
     liveScopes.setVisible(showScopes);
     fxATypeBox.setVisible(showFX); fxAMix.setVisible(showFX); fxAParam.setVisible(showFX); fxAFb.setVisible(showFX);
     fxBTypeBox.setVisible(showFX); fxBMix.setVisible(showFX); fxBParam.setVisible(showFX); fxBFb.setVisible(showFX);
@@ -363,7 +421,8 @@ void UltraProteusAudioProcessorEditor::updateTabVisibility() {
     styleTab(tabCordsBtn,  showCords);
     styleTab(tabFGBtn,     showFG);
     styleTab(tabScopesBtn, showScopes);
-    styleTab(tabFXBtn,     showFX);
+    styleTab(tabFXBtn,      showFX);
+    styleTab(tabPresetsBtn, showPresets);
     styleTab(fg1Btn, activeFG == 0);
     styleTab(fg2Btn, activeFG == 1);
 }
@@ -386,13 +445,16 @@ void UltraProteusAudioProcessorEditor::paintFaceplate(juce::Graphics& g) {
     g.drawText("Pro", 98, 20, 62, 32, juce::Justification::centredLeft);
     g.setColour(juce::Colour(0xff9aa1aa));
     g.setFont(juce::FontOptions(9.5f, juce::Font::bold));
-    g.drawText("Z-PLANE v0.6.0  //  OPEN SOURCE", 28, 50, 180, 12, juce::Justification::centredLeft);
+    g.drawText("Z-PLANE v0.6.1  //  OPEN SOURCE", 28, 50, 180, 12, juce::Justification::centredLeft);
 
     // 3. Authentic Recessed 16x2 Backlit Lime-Green LCD in Center of Header
     const int priIdx = static_cast<int>(processor.getAPVTS().getRawParameterValue("priCube")->load());
     const auto* priCube = processor.getCubeLibrary().getCube(priIdx);
-    const juce::String line1 = juce::String("C01 ") + (activeTab == 0 ? "DUAL LAYER  " : (activeTab == 1 ? "PATCHCORDS  " : (activeTab == 2 ? (activeFG == 0 ? "FUNC GEN 1  " : "FUNC GEN 2  ") : (activeTab == 3 ? "LIVE SCOPES " : "DUAL FX A/B "))));
-    const juce::String line2 = (priCube != nullptr) ? juce::String(priCube->name) : "U01 Init";
+    const juce::String line1 = juce::String("C01 ") + (activeTab == 0 ? "DUAL LAYER  " : (activeTab == 1 ? "PATCHCORDS  " : (activeTab == 2 ? (activeFG == 0 ? "FUNC GEN 1  " : "FUNC GEN 2  ") : (activeTab == 3 ? "LIVE SCOPES " : (activeTab == 4 ? "DUAL FX A/B " : "PRESETS     ")))));
+    const juce::String activePName = processor.getPresetManager().getCurrentPresetName();
+    const juce::String line2 = activePName.isNotEmpty()
+        ? activePName
+        : ((priCube != nullptr) ? juce::String(priCube->name) : "U01 Init");
     UltraProLookAndFeel::drawGreenLCD(g, juce::Rectangle<float>(214.0f, 15.0f, 266.0f, 52.0f), line1, line2);
 
     // 4. Classic right-edge E-mu blue stripes accent
@@ -559,6 +621,14 @@ void UltraProteusAudioProcessorEditor::paintFaceplate(juce::Graphics& g) {
         g.setFont(juce::FontOptions(10.0f));
         g.drawText("SIGNAL FLOW:   DUAL LAYERS  ->  FX B  ->  [B->A 0..100% / 101=ONLY]  ->  FX A  ->  STEREO OUT",
                    48, 514, 804, 18, juce::Justification::centredLeft);
+    } else if (activeTab == 5) {
+        drawPanel(20.0f, 110.0f, 860.0f, 446.0f);
+        g.setColour(juce::Colour(0xff76f51b));
+        g.fillRect(38, 126, 4, 16);
+        g.setColour(juce::Colour(0xffeef1f4));
+        g.setFont(juce::FontOptions(13.0f, juce::Font::bold));
+        g.drawText("PRESET LIBRARY  (.up94)   //   " + juce::String(processor.getPresetManager().getPresetFiles().size()) + " SAVED",
+                   50, 122, 520, 22, juce::Justification::centredLeft);
     }
 
     g.setColour(juce::Colour(0xff8c939c));
@@ -605,4 +675,70 @@ void UltraProteusAudioProcessorEditor::resized() {
     const float sy = static_cast<float>(getHeight()) / static_cast<float>(kBaseHeight);
     content.setTransform(juce::AffineTransform::scale(sx, sy));
     content.setBounds(0, 0, kBaseWidth, kBaseHeight);
+}
+
+void UltraProteusAudioProcessorEditor::refreshPresetList() {
+    processor.getPresetManager().refresh();
+    presetListBox.updateContent();
+    presetListBox.repaint();
+}
+
+void UltraProteusAudioProcessorEditor::saveCurrentPreset() {
+    juce::String status;
+    const juce::String name = presetNameEdit.getText().trim();
+    const bool copyWavs = presetCopyWavsBtn.getToggleState();
+    processor.getPresetManager().savePreset(
+        name.isEmpty() ? "Untitled Preset" : name,
+        processor.getAPVTS(),
+        processor.getPrimarySamplePath(),
+        processor.getSecondarySamplePath(),
+        copyWavs,
+        status);
+    presetStatusLabel.setText(status, juce::dontSendNotification);
+    presetListBox.updateContent();
+    presetListBox.repaint();
+    content.repaint();
+}
+
+void UltraProteusAudioProcessorEditor::loadSelectedPreset() {
+    const int row = presetListBox.getSelectedRow();
+    const auto& files = processor.getPresetManager().getPresetFiles();
+    if (row < 0 || row >= files.size()) {
+        presetStatusLabel.setText("Select a preset from the list first.", juce::dontSendNotification);
+        return;
+    }
+
+    juce::String priPath, secPath, status;
+    if (processor.getPresetManager().loadPreset(files[row], processor.getAPVTS(), priPath, secPath, status)) {
+        if (priPath.isNotEmpty() && juce::File(priPath).existsAsFile())
+            processor.loadPrimarySample(juce::File(priPath));
+        else if (priPath.isEmpty())
+            processor.clearPrimarySample();
+
+        if (secPath.isNotEmpty() && juce::File(secPath).existsAsFile())
+            processor.loadSecondarySample(juce::File(secPath));
+        else if (secPath.isEmpty())
+            processor.clearSecondarySample();
+
+        pri.fileLabel.setText(processor.getPrimarySampleName(), juce::dontSendNotification);
+        sec.fileLabel.setText(processor.getSecondarySampleName(), juce::dontSendNotification);
+        presetNameEdit.setText(processor.getPresetManager().getCurrentPresetName(), juce::dontSendNotification);
+        content.repaint();
+    }
+    presetStatusLabel.setText(status, juce::dontSendNotification);
+}
+
+void UltraProteusAudioProcessorEditor::deleteSelectedPreset() {
+    const int row = presetListBox.getSelectedRow();
+    const auto& files = processor.getPresetManager().getPresetFiles();
+    if (row < 0 || row >= files.size()) {
+        presetStatusLabel.setText("Select a preset to delete.", juce::dontSendNotification);
+        return;
+    }
+    juce::String status;
+    processor.getPresetManager().deletePreset(files[row], status);
+    presetStatusLabel.setText(status, juce::dontSendNotification);
+    presetListBox.updateContent();
+    presetListBox.repaint();
+    content.repaint();
 }

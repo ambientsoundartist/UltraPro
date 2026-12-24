@@ -214,24 +214,28 @@ bool UltraProteusAudioProcessor::readWavFile(const juce::File& wavFile, std::vec
 void UltraProteusAudioProcessor::loadPrimarySample(const juce::File& wavFile) {
     if (!readWavFile(wavFile, primarySampleData, primarySampleRate)) return;
     primarySampleName = wavFile.getFileName();
+    primarySamplePath = wavFile.getFullPathName();
     for (auto& v : voices) v.setPrimarySample(&primarySampleData, primarySampleRate);
 }
 
 void UltraProteusAudioProcessor::loadSecondarySample(const juce::File& wavFile) {
     if (!readWavFile(wavFile, secondarySampleData, secondarySampleRate)) return;
     secondarySampleName = wavFile.getFileName();
+    secondarySamplePath = wavFile.getFullPathName();
     for (auto& v : voices) v.setSecondarySample(&secondarySampleData, secondarySampleRate);
 }
 
 void UltraProteusAudioProcessor::clearPrimarySample() {
     primarySampleData.clear();
     primarySampleName = "(empty)";
+    primarySamplePath.clear();
     for (auto& v : voices) v.setPrimarySample(nullptr);
 }
 
 void UltraProteusAudioProcessor::clearSecondarySample() {
     secondarySampleData.clear();
     secondarySampleName = "(empty)";
+    secondarySamplePath.clear();
     for (auto& v : voices) v.setSecondarySample(nullptr);
 }
 
@@ -373,13 +377,26 @@ juce::AudioProcessorEditor* UltraProteusAudioProcessor::createEditor() {
 void UltraProteusAudioProcessor::getStateInformation(juce::MemoryBlock& destData) {
     auto state = apvts.copyState();
     std::unique_ptr<juce::XmlElement> xml(state.createXml());
-    copyXmlToBinary(*xml, destData);
+    if (xml != nullptr) {
+        xml->setAttribute("priSamplePath", primarySamplePath);
+        xml->setAttribute("secSamplePath", secondarySamplePath);
+        xml->setAttribute("presetName", presetManager.getCurrentPresetName());
+        copyXmlToBinary(*xml, destData);
+    }
 }
 
 void UltraProteusAudioProcessor::setStateInformation(const void* data, int sizeInBytes) {
     std::unique_ptr<juce::XmlElement> xml(getXmlFromBinary(data, sizeInBytes));
     if (xml != nullptr && xml->hasTagName(apvts.state.getType())) {
+        const juce::String pPath = xml->getStringAttribute("priSamplePath");
+        const juce::String sPath = xml->getStringAttribute("secSamplePath");
+        const juce::String pName = xml->getStringAttribute("presetName");
         apvts.replaceState(juce::ValueTree::fromXml(*xml));
+        if (pPath.isNotEmpty() && juce::File(pPath).existsAsFile()) loadPrimarySample(juce::File(pPath));
+        else if (pPath.isEmpty()) clearPrimarySample();
+        if (sPath.isNotEmpty() && juce::File(sPath).existsAsFile()) loadSecondarySample(juce::File(sPath));
+        else if (sPath.isEmpty()) clearSecondarySample();
+        presetManager.setCurrentPresetName(pName);
     }
 }
 
