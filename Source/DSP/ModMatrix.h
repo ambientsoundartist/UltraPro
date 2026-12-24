@@ -72,6 +72,8 @@ enum class RealtimeDest : uint8_t {
     LayerMix,
     LFO1Rate,
     LFO2Rate,
+    LFO1Amt,
+    LFO2Amt,
     Count
 };
 
@@ -166,6 +168,13 @@ public:
         return sum;
     }
 
+    bool hasRealtimeDest(RealtimeDest d) const noexcept {
+        for (const auto& c : realtimeCords)
+            if (c.source != RealtimeSource::Off && c.dest == d && std::abs(c.amount) > 0.001f)
+                return true;
+        return false;
+    }
+
     static const char* noteOnSourceName(int i) noexcept {
         static const char* kNames[] = {
             "Off", "Key", "Velocity", "PitchWhl", "ModWhl",
@@ -196,7 +205,7 @@ public:
     static const char* realtimeDestName(int i) noexcept {
         static const char* kNames[] = {
             "Off", "Pri Pitch", "Sec Pitch", "Pri Morph", "Sec Morph",
-            "Amp Vol", "Layer Mix", "LFO 1 Rate", "LFO 2 Rate"
+            "Amp Vol", "Layer Mix", "LFO 1 Rate", "LFO 2 Rate", "LFO 1 Amt", "LFO 2 Amt"
         };
         return kNames[std::clamp(i, 0, static_cast<int>(RealtimeDest::Count) - 1)];
     }

@@ -223,6 +223,10 @@ public:
         const float r2Mod = (mm != nullptr) ? mm->sumRealtime(RealtimeDest::LFO2Rate, preLfo) : 0.0f;
         LFOParams p1 = vp.lfo1; p1.rateHz = vp.lfo1RateHz;
         LFOParams p2 = vp.lfo2; p2.rateHz = vp.lfo2RateHz;
+        if (mm != nullptr && mm->hasRealtimeDest(RealtimeDest::LFO1Amt))
+            p1.amount *= std::clamp(mm->sumRealtime(RealtimeDest::LFO1Amt, preLfo), -1.0f, 1.0f);
+        if (mm != nullptr && mm->hasRealtimeDest(RealtimeDest::LFO2Amt))
+            p2.amount *= std::clamp(mm->sumRealtime(RealtimeDest::LFO2Amt, preLfo), -1.0f, 1.0f);
         lastLfo1 = lfo1Gen.processSample(p1, r1Mod * 12.0f);
         lastLfo2 = lfo2Gen.processSample(p2, r2Mod * 12.0f);
         preLfo.lfo1 = lastLfo1;
