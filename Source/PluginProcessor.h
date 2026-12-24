@@ -50,15 +50,15 @@ public:
 
 private:
     static juce::AudioProcessorValueTreeState::ParameterLayout createParams();
-    void initDefaultFGs();
     void syncModMatrixFromAPVTS();
+    void syncFGsFromAPVTS();
     bool readWavFile(const juce::File& wavFile, std::vector<float>& dest, double& outSampleRate);
 
     juce::AudioProcessorValueTreeState apvts;
     up94::ZPlaneCubeLibrary cubeLibrary;
     up94::ModMatrix modMatrix;
-    std::array<up94::FGSegment, 8> defaultFG1{};
-    std::array<up94::FGSegment, 8> defaultFG2{};
+    std::array<up94::FGSegment, 8> fg1Segs{};
+    std::array<up94::FGSegment, 8> fg2Segs{};
 
     std::array<up94::Voice, kMaxVoices> voices{};
     int nextVoiceIndex = 0;

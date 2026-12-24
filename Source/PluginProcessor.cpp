@@ -5,30 +5,8 @@ UltraProteusAudioProcessor::UltraProteusAudioProcessor()
     : AudioProcessor(BusesProperties().withOutput("Output", juce::AudioChannelSet::stereo(), true)),
       apvts(*this, nullptr, "PARAMS", createParams()) {
     formatManager.registerBasicFormats();
-    initDefaultFGs();
     syncModMatrixFromAPVTS();
-}
-
-void UltraProteusAudioProcessor::initDefaultFGs() {
-    // FG1: 8-stage morph sweep with conditional loop while gate is held
-    defaultFG1[0] = { 0.85f, 0.12f, up94::FGShape::Exp1, up94::FGJumpCondition::None, 0, 64, 0 };
-    defaultFG1[1] = { 0.15f, 0.40f, up94::FGShape::SCurve, up94::FGJumpCondition::None, 0, 64, 0 };
-    defaultFG1[2] = { 0.95f, 0.35f, up94::FGShape::Log1, up94::FGJumpCondition::IfGateHeld, 1, 64, 0 };
-    defaultFG1[3] = { 0.00f, 0.60f, up94::FGShape::Exp2, up94::FGJumpCondition::None, 0, 64, 0 };
-    defaultFG1[4] = { 0.00f, 0.25f, up94::FGShape::Linear, up94::FGJumpCondition::None, 0, 64, 0 };
-    defaultFG1[5] = { 0.00f, 0.25f, up94::FGShape::Linear, up94::FGJumpCondition::None, 0, 64, 0 };
-    defaultFG1[6] = { 0.00f, 0.25f, up94::FGShape::Linear, up94::FGJumpCondition::None, 0, 64, 0 };
-    defaultFG1[7] = { 0.00f, 0.25f, up94::FGShape::Linear, up94::FGJumpCondition::None, 0, 64, 0 };
-
-    // FG2: Velocity-conditional jump demo ("Jump to seg 4 if velocity < 84")
-    defaultFG2[0] = { 0.70f, 0.05f, up94::FGShape::Log2, up94::FGJumpCondition::IfVelocityLessThan, 4, 84, 1 };
-    defaultFG2[1] = { 0.25f, 0.25f, up94::FGShape::Exp1, up94::FGJumpCondition::None, 0, 64, 0 };
-    defaultFG2[2] = { 0.50f, 0.35f, up94::FGShape::Linear, up94::FGJumpCondition::None, 0, 64, 0 };
-    defaultFG2[3] = { 0.00f, 0.50f, up94::FGShape::Exp2, up94::FGJumpCondition::None, 0, 64, 0 };
-    defaultFG2[4] = { 0.20f, 0.18f, up94::FGShape::SCurve, up94::FGJumpCondition::None, 0, 64, 0 };
-    defaultFG2[5] = { 0.00f, 0.40f, up94::FGShape::Linear, up94::FGJumpCondition::None, 0, 64, 0 };
-    defaultFG2[6] = { 0.00f, 0.20f, up94::FGShape::Linear, up94::FGJumpCondition::None, 0, 64, 0 };
-    defaultFG2[7] = { 0.00f, 0.20f, up94::FGShape::Linear, up94::FGJumpCondition::None, 0, 64, 0 };
+    syncFGsFromAPVTS();
 }
 
 juce::AudioProcessorValueTreeState::ParameterLayout UltraProteusAudioProcessor::createParams() {
@@ -41,7 +19,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout UltraProteusAudioProcessor::
     p.push_back(std::make_unique<juce::AudioParameterFloat>("lfo2Rate", "LFO 2 Rate", 0.05f, 25.0f, 0.7f));
     p.push_back(std::make_unique<juce::AudioParameterFloat>("gain", "Master Gain", 0.0f, 1.0f, 0.35f));
 
-    // Primary Layer: LP Tone + Z-Plane + Alt Vol AHDSR (0..99)
+    // Primary Layer
     p.push_back(std::make_unique<juce::AudioParameterInt>("priCube", "Pri Cube", 0, 11, 1));
     p.push_back(std::make_unique<juce::AudioParameterFloat>("priTone", "Pri Tone*", 0.0f, 1.0f, 1.0f));
     p.push_back(std::make_unique<juce::AudioParameterFloat>("priFreq", "Pri Freq*", 0.0f, 1.0f, 0.45f));
@@ -55,7 +33,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout UltraProteusAudioProcessor::
     p.push_back(std::make_unique<juce::AudioParameterFloat>("priS", "Pri Sustain", 0.0f, 99.0f, 85.0f));
     p.push_back(std::make_unique<juce::AudioParameterFloat>("priR", "Pri Release", 0.0f, 99.0f, 28.0f));
 
-    // Secondary Layer: LP Tone + Z-Plane + Alt Vol AHDSR (0..99)
+    // Secondary Layer
     p.push_back(std::make_unique<juce::AudioParameterInt>("secCube", "Sec Cube", 0, 11, 0));
     p.push_back(std::make_unique<juce::AudioParameterFloat>("secTone", "Sec Tone*", 0.0f, 1.0f, 0.85f));
     p.push_back(std::make_unique<juce::AudioParameterFloat>("secFreq", "Sec Freq*", 0.0f, 1.0f, 0.55f));
@@ -69,7 +47,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout UltraProteusAudioProcessor::
     p.push_back(std::make_unique<juce::AudioParameterFloat>("secS", "Sec Sustain", 0.0f, 99.0f, 75.0f));
     p.push_back(std::make_unique<juce::AudioParameterFloat>("secR", "Sec Release", 0.0f, 99.0f, 40.0f));
 
-    // Shared Aux DAHDSR Envelope (Delay 0..127, A/H/D/S/R 0..99, Amount -1..+1)
+    // Shared Aux DAHDSR Envelope
     p.push_back(std::make_unique<juce::AudioParameterFloat>("auxDelay", "Aux Delay", 0.0f, 127.0f, 0.0f));
     p.push_back(std::make_unique<juce::AudioParameterFloat>("auxA", "Aux Attack", 0.0f, 99.0f, 20.0f));
     p.push_back(std::make_unique<juce::AudioParameterFloat>("auxH", "Aux Hold", 0.0f, 99.0f, 0.0f));
@@ -118,6 +96,44 @@ juce::AudioProcessorValueTreeState::ParameterLayout UltraProteusAudioProcessor::
         p.push_back(std::make_unique<juce::AudioParameterInt>("rAmt" + idx, "R" + idx + " Amt", -128, 127, defR[i].amt));
     }
 
+    // Default FG1 (8-seg morph sweep looping while NoteOn held) & FG2 (Velocity-conditional jump demo)
+    struct DefFG { int type; int val; int ms; int shape; int cond; int cval; int dest; };
+    const DefFG defFG1[8] = {
+        { 0,  108, 120,  2, 0,   0, 0 }, // Expo+2 up
+        { 0,   19, 400, 12, 0,   0, 0 }, // Squeeze down
+        { 0,  120, 350,  8, 2,   0, 1 }, // Circ1.4 up, NoteOnEnd -> Seg 1
+        { 0,    0, 600,  3, 0,   0, 0 }, // Expo+3 decay
+        { 0,    0, 250,  0, 0,   0, 0 },
+        { 0,    0, 250,  0, 0,   0, 0 },
+        { 0,    0, 250,  0, 0,   0, 0 },
+        { 0,    0, 250,  0, 0,   0, 0 }
+    };
+    const DefFG defFG2[8] = {
+        { 0,   90,  60,  9, 14, -84, 4 }, // VelocityEnd < 84 -> Seg 4
+        { 0,   32, 250,  2,  0,   0, 0 },
+        { 0,   64, 350, 33,  0,   0, 0 }, // ZizZag1
+        { 0,    0, 500,  4,  0,   0, 0 },
+        { 1,   40, 180, 12,  0,   0, 0 }, // Delta +40
+        { 2,   80, 400, 40,  0,   0, 0 }, // Random + Chaos25
+        { 0,    0, 200,  0,  0,   0, 0 },
+        { 0,    0, 200,  0,  0,   0, 0 }
+    };
+
+    auto addFGParams = [&](const juce::String& pfx, const DefFG defs[8]) {
+        for (int s = 0; s < 8; ++s) {
+            const juce::String k = pfx + juce::String(s);
+            p.push_back(std::make_unique<juce::AudioParameterInt>(k + "Typ",  k + " Type",  0,   3, defs[s].type));
+            p.push_back(std::make_unique<juce::AudioParameterInt>(k + "Lvl",  k + " Level", -127, 127, defs[s].val));
+            p.push_back(std::make_unique<juce::AudioParameterInt>(k + "Ms",   k + " Time",  0, 4095, defs[s].ms));
+            p.push_back(std::make_unique<juce::AudioParameterInt>(k + "Shp",  k + " Shape", 0,   62, defs[s].shape));
+            p.push_back(std::make_unique<juce::AudioParameterInt>(k + "Cnd",  k + " Cond",  0,   15, defs[s].cond));
+            p.push_back(std::make_unique<juce::AudioParameterInt>(k + "Cvl",  k + " CVal",  -127, 127, defs[s].cval));
+            p.push_back(std::make_unique<juce::AudioParameterInt>(k + "Dst",  k + " Dest",  0,    7, defs[s].dest));
+        }
+    };
+    addFGParams("fg1_", defFG1);
+    addFGParams("fg2_", defFG2);
+
     return { p.begin(), p.end() };
 }
 
@@ -132,6 +148,23 @@ void UltraProteusAudioProcessor::syncModMatrixFromAPVTS() {
         modMatrix.realtimeCords[i].dest   = static_cast<up94::RealtimeDest>(static_cast<int>(apvts.getRawParameterValue("rDst" + idx)->load()));
         modMatrix.realtimeCords[i].amount = apvts.getRawParameterValue("rAmt" + idx)->load();
     }
+}
+
+void UltraProteusAudioProcessor::syncFGsFromAPVTS() {
+    auto loadFG = [&](const juce::String& pfx, std::array<up94::FGSegment, 8>& dst) {
+        for (int s = 0; s < 8; ++s) {
+            const juce::String k = pfx + juce::String(s);
+            dst[s].levelType  = static_cast<up94::FGLevelType>(static_cast<int>(apvts.getRawParameterValue(k + "Typ")->load()));
+            dst[s].levelValue = static_cast<int>(apvts.getRawParameterValue(k + "Lvl")->load());
+            dst[s].timeMs     = apvts.getRawParameterValue(k + "Ms")->load();
+            dst[s].shape      = static_cast<int>(apvts.getRawParameterValue(k + "Shp")->load());
+            dst[s].condJump   = static_cast<up94::FGCondJump>(static_cast<int>(apvts.getRawParameterValue(k + "Cnd")->load()));
+            dst[s].condValue  = static_cast<int>(apvts.getRawParameterValue(k + "Cvl")->load());
+            dst[s].destSeg    = static_cast<int>(apvts.getRawParameterValue(k + "Dst")->load());
+        }
+    };
+    loadFG("fg1_", fg1Segs);
+    loadFG("fg2_", fg2Segs);
 }
 
 void UltraProteusAudioProcessor::prepareToPlay(double sampleRate, int) {
@@ -183,6 +216,7 @@ void UltraProteusAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer, 
     buffer.clear();
 
     syncModMatrixFromAPVTS();
+    syncFGsFromAPVTS();
 
     auto loadF = [this](const char* id) { return apvts.getRawParameterValue(id)->load(); };
 
@@ -193,10 +227,9 @@ void UltraProteusAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer, 
     vp.lfo2RateHz = loadF("lfo2Rate");
     vp.masterGain = loadF("gain");
     vp.modMatrix  = &modMatrix;
-    vp.fg1Segs    = defaultFG1;
-    vp.fg2Segs    = defaultFG2;
+    vp.fg1Segs    = fg1Segs;
+    vp.fg2Segs    = fg2Segs;
 
-    // Primary layer params
     vp.primary.cubeIndex     = static_cast<int>(loadF("priCube"));
     vp.primary.cube          = cubeLibrary.getCube(vp.primary.cubeIndex);
     vp.primary.tone          = loadF("priTone");
@@ -207,7 +240,6 @@ void UltraProteusAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer, 
     vp.primary.filterReverse = loadF("priReverse") > 0.5f;
     vp.primary.ampEnv        = { 0.0f, loadF("priA"), loadF("priH"), loadF("priD"), loadF("priS"), loadF("priR"), 1.0f };
 
-    // Secondary layer params
     vp.secondary.cubeIndex     = static_cast<int>(loadF("secCube"));
     vp.secondary.cube          = cubeLibrary.getCube(vp.secondary.cubeIndex);
     vp.secondary.tone          = loadF("secTone");
@@ -218,7 +250,6 @@ void UltraProteusAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer, 
     vp.secondary.filterReverse = loadF("secReverse") > 0.5f;
     vp.secondary.ampEnv        = { 0.0f, loadF("secA"), loadF("secH"), loadF("secD"), loadF("secS"), loadF("secR"), 1.0f };
 
-    // Shared Aux DAHDSR params
     vp.auxEnv = { loadF("auxDelay"), loadF("auxA"), loadF("auxH"), loadF("auxD"), loadF("auxS"), loadF("auxR"), loadF("auxAmt") };
 
     for (const auto meta : midiMessages) {
@@ -233,11 +264,15 @@ void UltraProteusAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer, 
             }
         } else if (m.isController()) {
             const int cc = m.getControllerNumber();
-            const float val = m.getControllerValue() / 127.0f;
-            if (cc == 1) { midiState.modWheel = val; midiState.midiA = val; }
+            const int raw = m.getControllerValue();
+            const float val = raw / 127.0f;
+            if (cc == 1)      { midiState.modWheel = val; midiState.midiA = val; }
             else if (cc == 2) midiState.midiB = val;
             else if (cc == 3) midiState.midiC = val;
             else if (cc == 4) midiState.midiD = val;
+            else if (cc == 64) midiState.footsw1 = raw >= 64;
+            else if (cc == 65) midiState.footsw2 = raw >= 64;
+            else if (cc == 66) midiState.footsw3 = raw >= 64;
         } else if (m.isChannelPressure()) {
             midiState.aftertouch = m.getChannelPressureValue() / 127.0f;
         } else if (m.isPitchWheel()) {

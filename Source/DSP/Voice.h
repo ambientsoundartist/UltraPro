@@ -43,6 +43,9 @@ struct GlobalMidiState {
     float midiB = 0.0f;
     float midiC = 0.0f;
     float midiD = 0.0f;
+    bool footsw1 = false; // CC64
+    bool footsw2 = false; // CC65
+    bool footsw3 = false; // CC66
 };
 
 class Voice {
@@ -82,6 +85,8 @@ public:
         velocity = vel01;
         lfo1Phase = 0.0;
         lfo2Phase = 0.0;
+        lastLfo1 = 0.0f;
+        lastLfo2 = 0.0f;
 
         priOsc.noteOn(static_cast<float>(midiNote));
         secOsc.noteOn(static_cast<float>(midiNote));
@@ -104,7 +109,6 @@ public:
         latchedSecPitch = sumN(NoteOnDest::SecPitch) * 12.0f;
         latchedLayerMixOffset = sumN(NoteOnDest::LayerMix);
 
-        // Initialize Primary Layer (Note-On latched Tone, Freq, Xform2, Level, Reverse)
         priTone.reset();
         priTone.setCutoffNorm(std::clamp(vp.primary.tone + sumN(NoteOnDest::PriTone), 0.0f, 1.0f));
         priFilter.reset();
@@ -116,7 +120,6 @@ public:
             vp.primary.filterReverse);
         priFilter.setMorphRealtime(vp.primary.morph);
 
-        // Initialize Secondary Layer (Note-On latched Tone, Freq, Xform2, Level, Reverse)
         secTone.reset();
         secTone.setCutoffNorm(std::clamp(vp.secondary.tone + sumN(NoteOnDest::SecTone), 0.0f, 1.0f));
         secFilter.reset();
@@ -128,7 +131,6 @@ public:
             vp.secondary.filterReverse);
         secFilter.setMorphRealtime(vp.secondary.morph);
 
-        // Trigger independent Primary & Secondary AHDSR with Note-On envelope modulation
         EnvelopeParams priE = vp.primary.ampEnv;
         priE.attack  = std::clamp(priE.attack  + sumN(NoteOnDest::PriAttack)  * 99.0f, 0.0f, 99.0f);
         priE.decay   = std::clamp(priE.decay   + sumN(NoteOnDest::PriDecay)   * 99.0f, 0.0f, 99.0f);
@@ -175,10 +177,11 @@ public:
         }
 
         const auto* mm = vp.modMatrix;
-        // Advance LFO1 & LFO2 with optional Realtime rate modulation
+        FGInputs fgIn { lastLfo1, lastLfo2, midi.footsw1, midi.footsw2, midi.footsw3 };
+
         ModSourcesState preLfo;
-        preLfo.fg1 = fg1.processSample();
-        preLfo.fg2 = fg2.processSample();
+        preLfo.fg1 = fg1.processSample(fgIn);
+        preLfo.fg2 = fg2.processSample(fgIn);
         preLfo.auxEnv = aux;
         preLfo.modWheel = midi.modWheel;
         preLfo.aftertouch = midi.aftertouch;
@@ -198,8 +201,10 @@ public:
         lfo2Phase += r2 / sr;
         if (lfo2Phase >= 1.0) lfo2Phase -= 1.0;
 
-        preLfo.lfo1 = std::sin(6.2831853071795864769f * static_cast<float>(lfo1Phase));
-        preLfo.lfo2 = std::sin(6.2831853071795864769f * static_cast<float>(lfo2Phase));
+        lastLfo1 = std::sin(6.2831853071795864769f * static_cast<float>(lfo1Phase));
+        lastLfo2 = std::sin(6.2831853071795864769f * static_cast<float>(lfo2Phase));
+        preLfo.lfo1 = lastLfo1;
+        preLfo.lfo2 = lastLfo2;
 
         auto sumR = [&](RealtimeDest d) { return (mm != nullptr) ? mm->sumRealtime(d, preLfo) : 0.0f; };
 
@@ -213,19 +218,18 @@ public:
         const float mix = std::clamp(vp.layerMix + latchedLayerMixOffset + sumR(RealtimeDest::LayerMix), 0.0f, 1.0f);
         const float ampMod = std::clamp(1.0f + sumR(RealtimeDest::AmpVolume), 0.0f, 2.0f);
 
-        // Primary Signal Path: WAV -> LP Tone* -> 14-Pole Z-Plane -> Alt Vol AHDSR
-        const float out1 = priFilter.processSample(
-            priTone.processSample(priOsc.processSample(priPitch))) * env1;
+        // Update filter coordinates BEFORE processing sample (zero 1-sample lag)
         priFilter.setCube(vp.primary.cube);
         priFilter.setDrive(vp.drive);
         priFilter.setMorphRealtime(vp.primary.morph + priMorphMod);
+        const float out1 = priFilter.processSample(
+            priTone.processSample(priOsc.processSample(priPitch))) * env1;
 
-        // Secondary Signal Path: WAV -> LP Tone* -> 14-Pole Z-Plane -> Alt Vol AHDSR
-        const float out2 = secFilter.processSample(
-            secTone.processSample(secOsc.processSample(secPitch))) * env2;
         secFilter.setCube(vp.secondary.cube);
         secFilter.setDrive(vp.drive);
         secFilter.setMorphRealtime(vp.secondary.morph + secMorphMod);
+        const float out2 = secFilter.processSample(
+            secTone.processSample(secOsc.processSample(secPitch))) * env2;
 
         const float mixed = out1 * (1.0f - mix) + out2 * mix;
         return mixed * velocity * vp.masterGain * ampMod;
@@ -238,25 +242,23 @@ private:
     float velocity = 1.0f;
     double lfo1Phase = 0.0;
     double lfo2Phase = 0.0;
+    float lastLfo1 = 0.0f;
+    float lastLfo2 = 0.0f;
 
-    // Latched Note-On modulation offsets
     float latchedPriPitch = 0.0f;
     float latchedSecPitch = 0.0f;
     float latchedLayerMixOffset = 0.0f;
 
-    // Primary Layer
     SampleOscillator priOsc;
     ToneLPFilter priTone;
     ZPlaneFilter priFilter;
     DAHDSREnvelope priEnv;
 
-    // Secondary Layer
     SampleOscillator secOsc;
     ToneLPFilter secTone;
     ZPlaneFilter secFilter;
     DAHDSREnvelope secEnv;
 
-    // Shared Modulation Sources
     DAHDSREnvelope auxEnv;
     FunctionGenerator fg1, fg2;
 };

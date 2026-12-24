@@ -30,27 +30,44 @@ private:
         juce::Slider amtSlider;
     };
 
+    struct FGRow {
+        juce::ComboBox typeBox;
+        juce::Slider lvlSlider;
+        juce::Slider msSlider;
+        juce::ComboBox shapeBox;
+        juce::ComboBox condBox;
+        juce::Slider cvalSlider;
+        juce::ComboBox destBox;
+    };
+
     void setupLayer(LayerWidgets& lw, const juce::String& prefix, bool isPrimary);
     void setupCordMatrix();
+    void setupFGEditor(std::array<FGRow, 8>& rows, const juce::String& pfx);
     void layoutLayer(LayerWidgets& lw, int yTop);
+    void layoutFGRows(std::array<FGRow, 8>& rows);
     void updateTabVisibility();
 
     UltraProteusAudioProcessor& processor;
-    int activeTab = 0; // 0 = LAYERS, 1 = PATCHCORDS
+    int activeTab = 0; // 0 = LAYERS, 1 = PATCHCORDS, 2 = FUNC GENS
+    int activeFG = 0;  // 0 = FG1, 1 = FG2
 
     juce::TextButton tabLayersBtn { "LAYERS" };
     juce::TextButton tabCordsBtn  { "PATCHCORDS (10+10)" };
+    juce::TextButton tabFGBtn     { "FUNC GENS (FG1/2)" };
 
-    // Master strip (tall header so rotary knobs render full-size)
+    juce::TextButton fg1Btn { "FG 1" };
+    juce::TextButton fg2Btn { "FG 2" };
+
     juce::Slider mixSlider, driveSlider, lfo1Slider, lfo2Slider, gainSlider;
 
-    // Independent layers + Aux DAHDSR (Tab 0)
     LayerWidgets pri, sec;
     juce::Slider auxDelay, auxA, auxH, auxD, auxS, auxR, auxAmt;
 
-    // 10 Note-On + 10 Realtime PatchCords (Tab 1)
+    // Note: NO {} initializers (MSVC rejects explicit ComboBox default ctor in list-init)
     std::array<CordRow, 10> noteOnRows;
     std::array<CordRow, 10> realtimeRows;
+    std::array<FGRow, 8> fg1Rows;
+    std::array<FGRow, 8> fg2Rows;
 
     std::vector<std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment>> sliderAtts;
     std::vector<std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment>> comboAtts;
