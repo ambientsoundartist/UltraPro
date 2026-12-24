@@ -15,6 +15,9 @@ public:
     void resized() override;
 
 private:
+    static constexpr int kBaseWidth  = 900;
+    static constexpr int kBaseHeight = 594;
+
     struct LayerWidgets {
         juce::ComboBox cubeBox;
         juce::ToggleButton revBtn { "REV" };
@@ -41,6 +44,16 @@ private:
         juce::ComboBox destBox;
     };
 
+    // Child container laid out at fixed 900x594 and scaled proportionally by the editor.
+    class FaceplateContent : public juce::Component {
+    public:
+        explicit FaceplateContent(UltraProteusAudioProcessorEditor& ownerIn) : owner(ownerIn) {}
+        void paint(juce::Graphics& g) override { owner.paintFaceplate(g); }
+    private:
+        UltraProteusAudioProcessorEditor& owner;
+    };
+
+    void paintFaceplate(juce::Graphics& g);
     void setupLayer(LayerWidgets& lw, const juce::String& prefix, bool isPrimary);
     void setupCordMatrix();
     void setupFGEditor(std::array<FGRow, 8>& rows, const juce::String& pfx);
@@ -50,6 +63,7 @@ private:
 
     UltraProteusAudioProcessor& processor;
     UltraProLookAndFeel ultraLookAndFeel;
+    FaceplateContent content;
 
     int activeTab = 0; // 0 = LAYERS, 1 = PATCHCORDS, 2 = FUNC GENS
     int activeFG = 0;  // 0 = FG1, 1 = FG2
