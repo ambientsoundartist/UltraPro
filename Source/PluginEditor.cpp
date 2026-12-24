@@ -1,16 +1,18 @@
 #include "PluginEditor.h"
 
 UltraProteusAudioProcessorEditor::UltraProteusAudioProcessorEditor(UltraProteusAudioProcessor& p)
-    : AudioProcessorEditor(&p), processor(p) {
+    : AudioProcessorEditor(&p), processor(p), content(*this) {
     setLookAndFeel(&ultraLookAndFeel);
-    setSize(900, 594);
+    content.setLookAndFeel(&ultraLookAndFeel);
+    content.setSize(kBaseWidth, kBaseHeight);
+    addAndMakeVisible(content);
 
     auto& apvts = processor.getAPVTS();
 
     auto makeKnob = [this, &apvts](juce::Slider& s, const char* paramId) {
         s.setSliderStyle(juce::Slider::RotaryHorizontalVerticalDrag);
         s.setTextBoxStyle(juce::Slider::TextBoxBelow, false, 48, 15);
-        addAndMakeVisible(s);
+        content.addAndMakeVisible(s);
         sliderAtts.push_back(std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment>(apvts, paramId, s));
     };
 
@@ -20,17 +22,17 @@ UltraProteusAudioProcessorEditor::UltraProteusAudioProcessorEditor(UltraProteusA
     makeKnob(lfo2Slider, "lfo2Rate");
     makeKnob(gainSlider, "gain");
 
-    addAndMakeVisible(tabLayersBtn);
-    addAndMakeVisible(tabCordsBtn);
-    addAndMakeVisible(tabFGBtn);
-    tabLayersBtn.onClick = [this] { activeTab = 0; updateTabVisibility(); repaint(); };
-    tabCordsBtn.onClick  = [this] { activeTab = 1; updateTabVisibility(); repaint(); };
-    tabFGBtn.onClick     = [this] { activeTab = 2; updateTabVisibility(); repaint(); };
+    content.addAndMakeVisible(tabLayersBtn);
+    content.addAndMakeVisible(tabCordsBtn);
+    content.addAndMakeVisible(tabFGBtn);
+    tabLayersBtn.onClick = [this] { activeTab = 0; updateTabVisibility(); content.repaint(); };
+    tabCordsBtn.onClick  = [this] { activeTab = 1; updateTabVisibility(); content.repaint(); };
+    tabFGBtn.onClick     = [this] { activeTab = 2; updateTabVisibility(); content.repaint(); };
 
-    addChildComponent(fg1Btn);
-    addChildComponent(fg2Btn);
-    fg1Btn.onClick = [this] { activeFG = 0; updateTabVisibility(); repaint(); };
-    fg2Btn.onClick = [this] { activeFG = 1; updateTabVisibility(); repaint(); };
+    content.addChildComponent(fg1Btn);
+    content.addChildComponent(fg2Btn);
+    fg1Btn.onClick = [this] { activeFG = 0; updateTabVisibility(); content.repaint(); };
+    fg2Btn.onClick = [this] { activeFG = 1; updateTabVisibility(); content.repaint(); };
 
     setupLayer(pri, "pri", true);
     setupLayer(sec, "sec", false);
@@ -47,9 +49,56 @@ UltraProteusAudioProcessorEditor::UltraProteusAudioProcessorEditor(UltraProteusA
     setupFGEditor(fg1Rows, "fg1_");
     setupFGEditor(fg2Rows, "fg2_");
     updateTabVisibility();
+
+    // Lay out all child widgets at fixed base coordinates inside `content`
+    tabLayersBtn.setBounds(28, 70, 86, 22);
+    tabCordsBtn.setBounds(120, 70, 108, 22);
+    tabFGBtn.setBounds(234, 70, 100, 22);
+
+    fg1Btn.setBounds(30, 120, 68, 26);
+    fg2Btn.setBounds(104, 120, 68, 26);
+
+    mixSlider.setBounds(496, 30, 64, 60);
+    driveSlider.setBounds(568, 30, 64, 60);
+    lfo1Slider.setBounds(640, 30, 64, 60);
+    lfo2Slider.setBounds(712, 30, 64, 60);
+    gainSlider.setBounds(784, 30, 64, 60);
+
+    layoutLayer(pri, 110);
+    layoutLayer(sec, 276);
+
+    auxDelay.setBounds(30, 488, 72, 62);
+    auxA.setBounds(116, 488, 72, 62);
+    auxH.setBounds(202, 488, 72, 62);
+    auxD.setBounds(288, 488, 72, 62);
+    auxS.setBounds(374, 488, 72, 62);
+    auxR.setBounds(460, 488, 72, 62);
+    auxAmt.setBounds(546, 488, 72, 62);
+
+    for (int i = 0; i < 10; ++i) {
+        const int y = 164 + i * 38;
+        noteOnRows[i].srcBox.setBounds(32, y, 120, 26);
+        noteOnRows[i].dstBox.setBounds(158, y, 120, 26);
+        noteOnRows[i].amtSlider.setBounds(284, y, 144, 26);
+
+        realtimeRows[i].srcBox.setBounds(472, y, 120, 26);
+        realtimeRows[i].dstBox.setBounds(598, y, 120, 26);
+        realtimeRows[i].amtSlider.setBounds(724, y, 144, 26);
+    }
+
+    layoutFGRows(fg1Rows);
+    layoutFGRows(fg2Rows);
+
+    // Resizable window with bottom-right drag handle & locked hardware aspect ratio
+    setResizable(true, true);
+    setResizeLimits(630, 416, 1800, 1188);
+    if (auto* c = getConstrainer())
+        c->setFixedAspectRatio(static_cast<double>(kBaseWidth) / static_cast<double>(kBaseHeight));
+    setSize(kBaseWidth, kBaseHeight);
 }
 
 UltraProteusAudioProcessorEditor::~UltraProteusAudioProcessorEditor() {
+    content.setLookAndFeel(nullptr);
     setLookAndFeel(nullptr);
 }
 
@@ -58,23 +107,23 @@ void UltraProteusAudioProcessorEditor::setupLayer(LayerWidgets& lw, const juce::
     const auto& cubes = processor.getCubeLibrary().getCubes();
     for (int i = 0; i < static_cast<int>(cubes.size()); ++i)
         lw.cubeBox.addItem(cubes[i].name, i + 1);
-    lw.cubeBox.onChange = [this] { repaint(); };
-    addAndMakeVisible(lw.cubeBox);
+    lw.cubeBox.onChange = [this] { content.repaint(); };
+    content.addAndMakeVisible(lw.cubeBox);
     comboAtts.push_back(std::make_unique<juce::AudioProcessorValueTreeState::ComboBoxAttachment>(
         apvts, prefix + "Cube", lw.cubeBox));
 
-    addAndMakeVisible(lw.revBtn);
+    content.addAndMakeVisible(lw.revBtn);
     buttonAtts.push_back(std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment>(
         apvts, prefix + "Reverse", lw.revBtn));
 
     lw.loadBtn.setButtonText(isPrimary ? "LOAD PRI WAV" : "LOAD SEC WAV");
-    addAndMakeVisible(lw.loadBtn);
-    addAndMakeVisible(lw.clearBtn);
+    content.addAndMakeVisible(lw.loadBtn);
+    content.addAndMakeVisible(lw.clearBtn);
     lw.fileLabel.setText(isPrimary ? processor.getPrimarySampleName() : processor.getSecondarySampleName(),
                          juce::dontSendNotification);
     lw.fileLabel.setColour(juce::Label::textColourId, juce::Colour(0xffcfd4da));
     lw.fileLabel.setFont(juce::FontOptions(11.5f));
-    addAndMakeVisible(lw.fileLabel);
+    content.addAndMakeVisible(lw.fileLabel);
 
     lw.loadBtn.onClick = [this, &lw, isPrimary] {
         auto title = isPrimary ? "Select Primary WAV sample" : "Select Secondary WAV sample";
@@ -89,7 +138,7 @@ void UltraProteusAudioProcessorEditor::setupLayer(LayerWidgets& lw, const juce::
                     processor.loadSecondarySample(f);
                     lw.fileLabel.setText(processor.getSecondarySampleName(), juce::dontSendNotification);
                 }
-                repaint();
+                content.repaint();
             }
         });
     };
@@ -102,13 +151,13 @@ void UltraProteusAudioProcessorEditor::setupLayer(LayerWidgets& lw, const juce::
             processor.clearSecondarySample();
             lw.fileLabel.setText(processor.getSecondarySampleName(), juce::dontSendNotification);
         }
-        repaint();
+        content.repaint();
     };
 
     auto makeKnob = [this, &apvts](juce::Slider& s, const juce::String& paramId) {
         s.setSliderStyle(juce::Slider::RotaryHorizontalVerticalDrag);
         s.setTextBoxStyle(juce::Slider::TextBoxBelow, false, 48, 15);
-        addAndMakeVisible(s);
+        content.addAndMakeVisible(s);
         sliderAtts.push_back(std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment>(apvts, paramId, s));
     };
 
@@ -138,9 +187,9 @@ void UltraProteusAudioProcessorEditor::setupCordMatrix() {
             nr.dstBox.addItem(up94::ModMatrix::noteOnDestName(d), d + 1);
         nr.amtSlider.setSliderStyle(juce::Slider::LinearHorizontal);
         nr.amtSlider.setTextBoxStyle(juce::Slider::TextBoxRight, false, 40, 20);
-        addChildComponent(nr.srcBox);
-        addChildComponent(nr.dstBox);
-        addChildComponent(nr.amtSlider);
+        content.addChildComponent(nr.srcBox);
+        content.addChildComponent(nr.dstBox);
+        content.addChildComponent(nr.amtSlider);
         comboAtts.push_back(std::make_unique<juce::AudioProcessorValueTreeState::ComboBoxAttachment>(apvts, "nSrc" + idx, nr.srcBox));
         comboAtts.push_back(std::make_unique<juce::AudioProcessorValueTreeState::ComboBoxAttachment>(apvts, "nDst" + idx, nr.dstBox));
         sliderAtts.push_back(std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment>(apvts, "nAmt" + idx, nr.amtSlider));
@@ -152,9 +201,9 @@ void UltraProteusAudioProcessorEditor::setupCordMatrix() {
             rr.dstBox.addItem(up94::ModMatrix::realtimeDestName(d), d + 1);
         rr.amtSlider.setSliderStyle(juce::Slider::LinearHorizontal);
         rr.amtSlider.setTextBoxStyle(juce::Slider::TextBoxRight, false, 40, 20);
-        addChildComponent(rr.srcBox);
-        addChildComponent(rr.dstBox);
-        addChildComponent(rr.amtSlider);
+        content.addChildComponent(rr.srcBox);
+        content.addChildComponent(rr.dstBox);
+        content.addChildComponent(rr.amtSlider);
         comboAtts.push_back(std::make_unique<juce::AudioProcessorValueTreeState::ComboBoxAttachment>(apvts, "rSrc" + idx, rr.srcBox));
         comboAtts.push_back(std::make_unique<juce::AudioProcessorValueTreeState::ComboBoxAttachment>(apvts, "rDst" + idx, rr.dstBox));
         sliderAtts.push_back(std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment>(apvts, "rAmt" + idx, rr.amtSlider));
@@ -180,13 +229,13 @@ void UltraProteusAudioProcessorEditor::setupFGEditor(std::array<FGRow, 8>& rows,
         r.cvalSlider.setSliderStyle(juce::Slider::LinearHorizontal);
         r.cvalSlider.setTextBoxStyle(juce::Slider::TextBoxRight, false, 38, 20);
 
-        addChildComponent(r.typeBox);
-        addChildComponent(r.lvlSlider);
-        addChildComponent(r.msSlider);
-        addChildComponent(r.shapeBox);
-        addChildComponent(r.condBox);
-        addChildComponent(r.cvalSlider);
-        addChildComponent(r.destBox);
+        content.addChildComponent(r.typeBox);
+        content.addChildComponent(r.lvlSlider);
+        content.addChildComponent(r.msSlider);
+        content.addChildComponent(r.shapeBox);
+        content.addChildComponent(r.condBox);
+        content.addChildComponent(r.cvalSlider);
+        content.addChildComponent(r.destBox);
 
         comboAtts.push_back(std::make_unique<juce::AudioProcessorValueTreeState::ComboBoxAttachment>(apvts, k + "Typ", r.typeBox));
         sliderAtts.push_back(std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment>(apvts, k + "Lvl", r.lvlSlider));
@@ -255,8 +304,12 @@ void UltraProteusAudioProcessorEditor::updateTabVisibility() {
 }
 
 void UltraProteusAudioProcessorEditor::paint(juce::Graphics& g) {
+    g.fillAll(juce::Colour(0xff111214));
+}
+
+void UltraProteusAudioProcessorEditor::paintFaceplate(juce::Graphics& g) {
     // 1. Brushed black anodized rack faceplate + crimson red top bar + screws
-    UltraProLookAndFeel::drawRackFaceplate(g, getWidth(), getHeight());
+    UltraProLookAndFeel::drawRackFaceplate(g, kBaseWidth, kBaseHeight);
 
     // 2. Hardware-style UltraPro Wordmark (crimson "Ultra" + silver "Pro" + red overline)
     g.setColour(juce::Colour(0xffd02b22));
@@ -268,7 +321,7 @@ void UltraProteusAudioProcessorEditor::paint(juce::Graphics& g) {
     g.drawText("Pro", 98, 20, 62, 32, juce::Justification::centredLeft);
     g.setColour(juce::Colour(0xff9aa1aa));
     g.setFont(juce::FontOptions(9.5f, juce::Font::bold));
-    g.drawText("Z-PLANE v0.5.1  //  OPEN SOURCE", 28, 50, 180, 12, juce::Justification::centredLeft);
+    g.drawText("Z-PLANE v0.5.2  //  OPEN SOURCE", 28, 50, 180, 12, juce::Justification::centredLeft);
 
     // 3. Authentic Recessed 16x2 Backlit Lime-Green LCD in Center of Header
     const int priIdx = static_cast<int>(processor.getAPVTS().getRawParameterValue("priCube")->load());
@@ -279,9 +332,9 @@ void UltraProteusAudioProcessorEditor::paint(juce::Graphics& g) {
 
     // 4. Classic right-edge E-mu blue stripes accent
     g.setColour(juce::Colour(0xff2366b8));
-    g.fillRect(getWidth() - 28, 24, 14, 3);
-    g.fillRect(getWidth() - 28, 30, 14, 3);
-    g.fillRect(getWidth() - 28, 36, 14, 3);
+    g.fillRect(kBaseWidth - 28, 24, 14, 3);
+    g.fillRect(kBaseWidth - 28, 30, 14, 3);
+    g.fillRect(kBaseWidth - 28, 36, 14, 3);
 
     // 5. Master knob labels
     g.setColour(juce::Colour(0xffdfe3e8));
@@ -375,12 +428,12 @@ void UltraProteusAudioProcessorEditor::paint(juce::Graphics& g) {
         g.setFont(juce::FontOptions(10.0f, juce::Font::bold));
         g.drawText("SEG",               28, 156,  34, 14, juce::Justification::centred);
         g.drawText("TYPE",              64, 156,  86, 14, juce::Justification::centredLeft);
-        g.drawText("LEVEL (-127..127)", 156, 156, 134, 14, juce::Justification::centredLeft);
-        g.drawText("TIME (0..4095ms)",  296, 156, 138, 14, juce::Justification::centredLeft);
-        g.drawText("SHAPE (0..62)",     440, 156, 120, 14, juce::Justification::centredLeft);
-        g.drawText("COND JUMP (0..15)", 566, 156, 112, 14, juce::Justification::centredLeft);
-        g.drawText("CVAL (+> / -<)",    684, 156, 116, 14, juce::Justification::centredLeft);
-        g.drawText("DEST",              806, 156,  66, 14, juce::Justification::centredLeft);
+        g.drawText("LEVEL (-127..127)", 156, 156, 128, 14, juce::Justification::centredLeft);
+        g.drawText("TIME (0..4095ms)",  290, 156, 138, 14, juce::Justification::centredLeft);
+        g.drawText("SHAPE (0..62)",     434, 156, 120, 14, juce::Justification::centredLeft);
+        g.drawText("COND JUMP (0..15)", 560, 156, 112, 14, juce::Justification::centredLeft);
+        g.drawText("CVAL (+> / -<)",    678, 156, 110, 14, juce::Justification::centredLeft);
+        g.drawText("DEST",              794, 156,  78, 14, juce::Justification::centredLeft);
 
         g.setColour(juce::Colour(0xffe6e9ed));
         g.setFont(juce::FontOptions(12.0f, juce::Font::bold));
@@ -391,7 +444,7 @@ void UltraProteusAudioProcessorEditor::paint(juce::Graphics& g) {
     g.setColour(juce::Colour(0xff8c939c));
     g.setFont(juce::FontOptions(10.5f));
     g.drawText("* Latched at Note-On  |  MORPH is Realtime  |  CC1-4 = MIDI A-D  |  CC64-66 = Footsw 1-3",
-               28, 566, 844, 16, juce::Justification::centredRight);
+               28, 566, 826, 16, juce::Justification::centredRight);
 }
 
 void UltraProteusAudioProcessorEditor::layoutLayer(LayerWidgets& lw, int yTop) {
@@ -418,51 +471,18 @@ void UltraProteusAudioProcessorEditor::layoutFGRows(std::array<FGRow, 8>& rows) 
     for (int s = 0; s < 8; ++s) {
         const int y = 178 + s * 44;
         rows[s].typeBox.setBounds(64, y, 86, 28);
-        rows[s].lvlSlider.setBounds(156, y, 134, 28);
-        rows[s].msSlider.setBounds(296, y, 138, 28);
-        rows[s].shapeBox.setBounds(440, y, 120, 28);
-        rows[s].condBox.setBounds(566, y, 112, 28);
-        rows[s].cvalSlider.setBounds(684, y, 116, 28);
-        rows[s].destBox.setBounds(806, y, 66, 28);
+        rows[s].lvlSlider.setBounds(156, y, 128, 28);
+        rows[s].msSlider.setBounds(290, y, 138, 28);
+        rows[s].shapeBox.setBounds(434, y, 120, 28);
+        rows[s].condBox.setBounds(560, y, 112, 28);
+        rows[s].cvalSlider.setBounds(678, y, 110, 28);
+        rows[s].destBox.setBounds(794, y, 78, 28);
     }
 }
 
 void UltraProteusAudioProcessorEditor::resized() {
-    tabLayersBtn.setBounds(28, 70, 86, 22);
-    tabCordsBtn.setBounds(120, 70, 108, 22);
-    tabFGBtn.setBounds(234, 70, 100, 22);
-
-    fg1Btn.setBounds(30, 120, 68, 26);
-    fg2Btn.setBounds(104, 120, 68, 26);
-
-    mixSlider.setBounds(496, 30, 64, 60);
-    driveSlider.setBounds(568, 30, 64, 60);
-    lfo1Slider.setBounds(640, 30, 64, 60);
-    lfo2Slider.setBounds(712, 30, 64, 60);
-    gainSlider.setBounds(784, 30, 64, 60);
-
-    layoutLayer(pri, 110);
-    layoutLayer(sec, 276);
-
-    auxDelay.setBounds(30, 488, 72, 62);
-    auxA.setBounds(116, 488, 72, 62);
-    auxH.setBounds(202, 488, 72, 62);
-    auxD.setBounds(288, 488, 72, 62);
-    auxS.setBounds(374, 488, 72, 62);
-    auxR.setBounds(460, 488, 72, 62);
-    auxAmt.setBounds(546, 488, 72, 62);
-
-    for (int i = 0; i < 10; ++i) {
-        const int y = 164 + i * 38;
-        noteOnRows[i].srcBox.setBounds(32, y, 120, 26);
-        noteOnRows[i].dstBox.setBounds(158, y, 120, 26);
-        noteOnRows[i].amtSlider.setBounds(284, y, 144, 26);
-
-        realtimeRows[i].srcBox.setBounds(472, y, 120, 26);
-        realtimeRows[i].dstBox.setBounds(598, y, 120, 26);
-        realtimeRows[i].amtSlider.setBounds(724, y, 144, 26);
-    }
-
-    layoutFGRows(fg1Rows);
-    layoutFGRows(fg2Rows);
+    const float sx = static_cast<float>(getWidth())  / static_cast<float>(kBaseWidth);
+    const float sy = static_cast<float>(getHeight()) / static_cast<float>(kBaseHeight);
+    content.setTransform(juce::AffineTransform::scale(sx, sy));
+    content.setBounds(0, 0, kBaseWidth, kBaseHeight);
 }
