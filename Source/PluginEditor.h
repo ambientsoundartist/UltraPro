@@ -2,13 +2,14 @@
 
 #include <juce_audio_processors/juce_audio_processors.h>
 #include "PluginProcessor.h"
+#include "UltraProLookAndFeel.h"
 #include <array>
 #include <vector>
 
 class UltraProteusAudioProcessorEditor : public juce::AudioProcessorEditor {
 public:
     explicit UltraProteusAudioProcessorEditor(UltraProteusAudioProcessor&);
-    ~UltraProteusAudioProcessorEditor() override = default;
+    ~UltraProteusAudioProcessorEditor() override;
 
     void paint(juce::Graphics&) override;
     void resized() override;
@@ -16,8 +17,8 @@ public:
 private:
     struct LayerWidgets {
         juce::ComboBox cubeBox;
-        juce::ToggleButton revBtn { "Rev" };
-        juce::TextButton loadBtn { "Load WAV" };
+        juce::ToggleButton revBtn { "REV" };
+        juce::TextButton loadBtn { "LOAD WAV" };
         juce::TextButton clearBtn { "X" };
         juce::Label fileLabel;
         juce::Slider tone, freq, morph, xform2, level;
@@ -48,12 +49,14 @@ private:
     void updateTabVisibility();
 
     UltraProteusAudioProcessor& processor;
+    UltraProLookAndFeel ultraLookAndFeel;
+
     int activeTab = 0; // 0 = LAYERS, 1 = PATCHCORDS, 2 = FUNC GENS
     int activeFG = 0;  // 0 = FG1, 1 = FG2
 
     juce::TextButton tabLayersBtn { "LAYERS" };
-    juce::TextButton tabCordsBtn  { "PATCHCORDS (10+10)" };
-    juce::TextButton tabFGBtn     { "FUNC GENS (FG1/2)" };
+    juce::TextButton tabCordsBtn  { "PATCHCORDS" };
+    juce::TextButton tabFGBtn     { "FUNC GENS" };
 
     juce::TextButton fg1Btn { "FG 1" };
     juce::TextButton fg2Btn { "FG 2" };

@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.22)
-project(UltraProteusVST3 VERSION 0.5.0 LANGUAGES C CXX)
+project(UltraProteusVST3 VERSION 0.5.1 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -43,6 +43,7 @@ target_sources(UltraProteusVST3
         Source/DSP/ModMatrix.h
         Source/DSP/SampleOscillator.h
         Source/DSP/Voice.h
+        Source/UltraProLookAndFeel.h
         Source/PluginProcessor.h
         Source/PluginProcessor.cpp
         Source/PluginEditor.h
