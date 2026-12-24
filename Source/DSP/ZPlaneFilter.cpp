@@ -104,8 +104,17 @@ ZPlaneFilter::BiquadCoeffs ZPlaneFilter::poleZeroToCoeffsStatic(const BiquadPole
     const float rp = std::clamp(pz.poleRadius, 0.0f, kMaxRadius);
     const float rz = std::clamp(pz.zeroRadius, 0.0f, kMaxRadius);
 
+    // Normalize interpolated section directly at DC (z=1) to prevent gain blow-up
+    // when log-interpolating pole/zero frequencies across wide cube corners.
+    float effGain = pz.gain;
+    if (rp > 0.01f || rz > 0.01f) {
+        const float denDC = std::max(0.0001f, 1.0f - 2.0f * rp * std::cos(wPole) + rp * rp);
+        const float numDC = std::max(0.0001f, 1.0f - 2.0f * rz * std::cos(wZero) + rz * rz);
+        effGain = std::clamp(denDC / numDC, 0.0001f, 4.0f);
+    }
+
     BiquadCoeffs c;
-    c.b0 = pz.b0 * pz.gain;
+    c.b0 = pz.b0 * effGain;
     c.b1 = -2.0f * rz * std::cos(wZero) * c.b0;
     c.b2 = (rz * rz) * c.b0;
     c.a1 = -2.0f * rp * std::cos(wPole);

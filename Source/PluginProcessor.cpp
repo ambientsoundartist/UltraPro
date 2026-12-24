@@ -134,6 +134,28 @@ juce::AudioProcessorValueTreeState::ParameterLayout UltraProteusAudioProcessor::
     addFGParams("fg1_", defFG1);
     addFGParams("fg2_", defFG2);
 
+
+    // v0.6.0 Dual Digital FX (A/B) with B->A routing (0..100%, 101 = Only into FX A)
+    {
+        juce::StringArray fxAChoices, fxBChoices;
+        for (int i = 0; i < (int)up94::DualEffects::FXAType::Count; ++i)
+            fxAChoices.add(up94::DualEffects::fxAName(i));
+        for (int i = 0; i < (int)up94::DualEffects::FXBType::Count; ++i)
+            fxBChoices.add(up94::DualEffects::fxBName(i));
+
+        p.push_back(std::make_unique<juce::AudioParameterChoice>("fxAType", "FX A Type",      fxAChoices, 0));
+        p.push_back(std::make_unique<juce::AudioParameterFloat>("fxAMix",   "FX A Mix",       0.0f, 1.0f, 0.30f));
+        p.push_back(std::make_unique<juce::AudioParameterFloat>("fxAParam", "FX A Time/Rate", 0.0f, 1.0f, 0.45f));
+        p.push_back(std::make_unique<juce::AudioParameterFloat>("fxAFb",    "FX A FB/Depth",  0.0f, 0.92f, 0.35f));
+
+        p.push_back(std::make_unique<juce::AudioParameterChoice>("fxBType", "FX B Type",      fxBChoices, 0));
+        p.push_back(std::make_unique<juce::AudioParameterFloat>("fxBMix",   "FX B Mix",       0.0f, 1.0f, 0.28f));
+        p.push_back(std::make_unique<juce::AudioParameterFloat>("fxBParam", "FX B Rate/Drv",  0.0f, 1.0f, 0.40f));
+        p.push_back(std::make_unique<juce::AudioParameterFloat>("fxBFb",    "FX B FB/Depth",  0.0f, 0.92f, 0.30f));
+
+        p.push_back(std::make_unique<juce::AudioParameterInt>("fxBtoA", "FX B->A Routing", 0, 101, 50));
+    }
+
     return { p.begin(), p.end() };
 }
 
@@ -169,6 +191,7 @@ void UltraProteusAudioProcessor::syncFGsFromAPVTS() {
 
 void UltraProteusAudioProcessor::prepareToPlay(double sampleRate, int) {
     telemetry.sampleRate.store(sampleRate > 0.0 ? sampleRate : 44100.0, std::memory_order_relaxed);
+    dualFX.prepare(sampleRate);
     for (auto& v : voices) {
         v.prepare(sampleRate);
     }
@@ -281,6 +304,16 @@ void UltraProteusAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer, 
         }
     }
 
+    const int   fxAType  = static_cast<int>(loadF("fxAType"));
+    const float fxAMix   = loadF("fxAMix");
+    const float fxAParam = loadF("fxAParam");
+    const float fxAFb    = loadF("fxAFb");
+    const int   fxBType  = static_cast<int>(loadF("fxBType"));
+    const float fxBMix   = loadF("fxBMix");
+    const float fxBParam = loadF("fxBParam");
+    const float fxBFb    = loadF("fxBFb");
+    const int   fxBtoA   = static_cast<int>(loadF("fxBtoA"));
+
     auto* left = buffer.getWritePointer(0);
     auto* right = buffer.getWritePointer(1);
     const int n = buffer.getNumSamples();
@@ -290,9 +323,15 @@ void UltraProteusAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer, 
         for (auto& v : voices) {
             if (v.isActive()) sum += v.processSample(vp, midiState);
         }
-        left[i] = sum;
-        right[i] = sum;
-        telemetry.ring[wPos].store(sum, std::memory_order_relaxed);
+        float outL = sum;
+        float outR = sum;
+        dualFX.processStereo(outL, outR,
+                             fxAType, fxAMix, fxAParam, fxAFb,
+                             fxBType, fxBMix, fxBParam, fxBFb,
+                             fxBtoA);
+        left[i] = outL;
+        right[i] = outR;
+        telemetry.ring[wPos].store(0.5f * (outL + outR), std::memory_order_relaxed);
         wPos = (wPos + 1) & (ScopeTelemetry::kRingSize - 1);
     }
     telemetry.writePos.store(wPos, std::memory_order_release);

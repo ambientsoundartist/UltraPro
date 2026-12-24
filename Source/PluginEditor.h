@@ -69,13 +69,14 @@ private:
     FaceplateContent content;
     LiveScopes liveScopes;
 
-    int activeTab = 0; // 0 = LAYERS, 1 = PATCHCORDS, 2 = FUNC GENS, 3 = SCOPES
+    int activeTab = 0; // 0 = LAYERS, 1 = PATCHCORDS, 2 = FUNC GENS, 3 = SCOPES, 4 = FX A/B
     int activeFG = 0;  // 0 = FG1, 1 = FG2
 
     juce::TextButton tabLayersBtn { "LAYERS" };
     juce::TextButton tabCordsBtn  { "PATCHCORDS" };
     juce::TextButton tabFGBtn     { "FUNC GENS" };
     juce::TextButton tabScopesBtn { "SCOPES" };
+    juce::TextButton tabFXBtn     { "FX A/B" };
 
     juce::TextButton fg1Btn { "FG 1" };
     juce::TextButton fg2Btn { "FG 2" };
@@ -84,6 +85,12 @@ private:
 
     LayerWidgets pri, sec;
     juce::Slider auxDelay, auxA, auxH, auxD, auxS, auxR, auxAmt;
+
+    // v0.6.0 Dual Digital FX (A/B) widgets
+    juce::ComboBox fxATypeBox, fxBTypeBox;
+    juce::Slider fxAMix, fxAParam, fxAFb;
+    juce::Slider fxBMix, fxBParam, fxBFb;
+    juce::Slider fxBtoA;
 
     // Note: NO {} initializers (MSVC rejects explicit ComboBox default ctor in list-init)
     std::array<CordRow, 10> noteOnRows;

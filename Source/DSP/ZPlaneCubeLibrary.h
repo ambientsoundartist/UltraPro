@@ -23,14 +23,20 @@ public:
 private:
     static BiquadPoleZero makeResonantPole(float freqHz, float radius,
                                            float zeroFreqHz = 20000.0f, float zeroRadius = 0.0f,
-                                           float b0 = 1.0f, float gainScale = 1.1f) {
+                                           float b0 = 1.0f, float gainScale = 1.0f) {
         BiquadPoleZero pz;
         pz.poleFreqHz = freqHz;
         pz.poleRadius = radius;
         pz.zeroFreqHz = zeroFreqHz;
         pz.zeroRadius = zeroRadius;
         pz.b0 = b0;
-        pz.gain = (1.0f - radius) * gainScale;
+        // Exact DC (z=1) unity gain normalization for pole/zero biquad:
+        // |1 - 2*rp*cos(wP) + rp^2| / |1 - 2*rz*cos(wZ) + rz^2|
+        const float wP = 6.2831853f * std::clamp(freqHz, 20.0f, 19000.0f) / 44100.0f;
+        const float wZ = 6.2831853f * std::clamp(zeroFreqHz, 20.0f, 19000.0f) / 44100.0f;
+        const float denDC = std::max(0.0001f, 1.0f - 2.0f * radius * std::cos(wP) + radius * radius);
+        const float numDC = std::max(0.0001f, 1.0f - 2.0f * zeroRadius * std::cos(wZ) + zeroRadius * zeroRadius);
+        pz.gain = std::clamp((denDC / numDC) * gainScale, 0.001f, 4.0f);
         return pz;
     }
 
@@ -53,7 +59,7 @@ private:
             cube.category = "Standard";
             cube.manualFamily = "F044-F069";
             cube.topology = CubeTopology::EightFrameCube;
-            cube.outputTrim = 0.85f;
+            cube.outputTrim = 0.55f;
             for (int t = 0; t < 2; ++t) {
                 for (int m = 0; m < 2; ++m) {
                     for (int f = 0; f < 2; ++f) {
@@ -91,10 +97,15 @@ private:
                         const int idx = (t << 2) | (m << 1) | f;
                         const int v = (t << 1) | m;
                         const float shift = (f == 0) ? 0.80f : 1.35f;
-                        const float r = (t == 0) ? 0.90f : 0.945f;
+                        const float r = (t == 0) ? 0.96f : 0.978f;
                         for (int s = 0; s < 7; ++s) {
                             if (s < 5) {
-                                cube.corners[idx].sections[s] = makeResonantPole(paravowels[v][s] * shift, r);
+                                const float pf = paravowels[v][s] * shift;
+                                const float zf = (s < 4)
+                                    ? std::sqrt(paravowels[v][s] * paravowels[v][s + 1]) * shift
+                                    : pf * 1.38f;
+                                const float zr = (s < 4) ? 0.93f : 0.78f;
+                                cube.corners[idx].sections[s] = makeResonantPole(pf, r, zf, zr, 1.0f, 0.92f);
                             } else {
                                 cube.corners[idx].sections[s] = makeBypass();
                             }
@@ -198,9 +209,15 @@ private:
             const float* grid[4] = { vU, vA, vO, vE };
             for (int cIdx = 0; cIdx < 4; ++cIdx) {
                 for (int s = 0; s < 7; ++s) {
-                    cube.corners[cIdx].sections[s] = (s < 5)
-                        ? makeResonantPole(grid[cIdx][s], (cIdx >= 2) ? 0.93f : 0.89f)
-                        : makeBypass();
+                    if (s < 5) {
+                        const float pf = grid[cIdx][s];
+                        const float zf = (s < 4)
+                            ? std::sqrt(grid[cIdx][s] * grid[cIdx][s + 1])
+                            : pf * 1.35f;
+                        cube.corners[cIdx].sections[s] = makeResonantPole(pf, (cIdx >= 2) ? 0.93f : 0.89f, zf, 0.84f, 1.0f, 0.92f);
+                    } else {
+                        cube.corners[cIdx].sections[s] = makeBypass();
+                    }
                 }
             }
             cubes.push_back(cube);
@@ -344,7 +361,8 @@ private:
                         for (int s = 0; s < 7; ++s) {
                             if (s < 4) {
                                 const float hz = (brassBody[s] * (1.0f - blend) + woodBody[s] * blend) * shift;
-                                cube.corners[idx].sections[s] = makeResonantPole(hz, r);
+                                const float hzN = (s < 3) ? (brassBody[s + 1] * (1.0f - blend) + woodBody[s + 1] * blend) * shift : hz * 1.45f;
+                                cube.corners[idx].sections[s] = makeResonantPole(hz, r, std::sqrt(hz * hzN), 0.78f, 1.0f, 0.95f);
                             } else {
                                 cube.corners[idx].sections[s] = makeBypass();
                             }

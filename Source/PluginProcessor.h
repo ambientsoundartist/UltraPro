@@ -4,6 +4,7 @@
 #include <juce_audio_formats/juce_audio_formats.h>
 #include "DSP/Voice.h"
 #include "DSP/ZPlaneCubeLibrary.h"
+#include "DSP/DualEffects.h"
 #include <array>
 #include <atomic>
 #include <vector>
@@ -83,6 +84,7 @@ private:
     int nextVoiceIndex = 0;
     up94::GlobalMidiState midiState{};
     ScopeTelemetry telemetry{};
+    up94::DualEffects dualFX;
 
     std::vector<float> primarySampleData;
     std::vector<float> secondarySampleData;

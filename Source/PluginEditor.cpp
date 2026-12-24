@@ -26,11 +26,13 @@ UltraProteusAudioProcessorEditor::UltraProteusAudioProcessorEditor(UltraProteusA
     content.addAndMakeVisible(tabCordsBtn);
     content.addAndMakeVisible(tabFGBtn);
     content.addAndMakeVisible(tabScopesBtn);
+    content.addAndMakeVisible(tabFXBtn);
     content.addChildComponent(liveScopes);
     tabLayersBtn.onClick = [this] { activeTab = 0; updateTabVisibility(); content.repaint(); };
     tabCordsBtn.onClick  = [this] { activeTab = 1; updateTabVisibility(); content.repaint(); };
     tabFGBtn.onClick     = [this] { activeTab = 2; updateTabVisibility(); content.repaint(); };
     tabScopesBtn.onClick = [this] { activeTab = 3; updateTabVisibility(); content.repaint(); };
+    tabFXBtn.onClick     = [this] { activeTab = 4; updateTabVisibility(); content.repaint(); };
 
     content.addChildComponent(fg1Btn);
     content.addChildComponent(fg2Btn);
@@ -51,14 +53,56 @@ UltraProteusAudioProcessorEditor::UltraProteusAudioProcessorEditor(UltraProteusA
     setupCordMatrix();
     setupFGEditor(fg1Rows, "fg1_");
     setupFGEditor(fg2Rows, "fg2_");
+
+    // Setup v0.6.0 Dual Digital FX (A/B) widgets
+    for (int i = 0; i < (int)up94::DualEffects::FXAType::Count; ++i)
+        fxATypeBox.addItem(up94::DualEffects::fxAName(i), i + 1);
+    for (int i = 0; i < (int)up94::DualEffects::FXBType::Count; ++i)
+        fxBTypeBox.addItem(up94::DualEffects::fxBName(i), i + 1);
+    content.addChildComponent(fxATypeBox);
+    content.addChildComponent(fxBTypeBox);
+    comboAtts.push_back(std::make_unique<juce::AudioProcessorValueTreeState::ComboBoxAttachment>(apvts, "fxAType", fxATypeBox));
+    comboAtts.push_back(std::make_unique<juce::AudioProcessorValueTreeState::ComboBoxAttachment>(apvts, "fxBType", fxBTypeBox));
+
+    auto makeFXKnob = [this, &apvts](juce::Slider& s, const char* id) {
+        s.setSliderStyle(juce::Slider::RotaryHorizontalVerticalDrag);
+        s.setTextBoxStyle(juce::Slider::TextBoxBelow, false, 52, 16);
+        content.addChildComponent(s);
+        sliderAtts.push_back(std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment>(apvts, id, s));
+    };
+    makeFXKnob(fxAMix,   "fxAMix");
+    makeFXKnob(fxAParam, "fxAParam");
+    makeFXKnob(fxAFb,    "fxAFb");
+    makeFXKnob(fxBMix,   "fxBMix");
+    makeFXKnob(fxBParam, "fxBParam");
+    makeFXKnob(fxBFb,    "fxBFb");
+
+    fxBtoA.setSliderStyle(juce::Slider::LinearHorizontal);
+    fxBtoA.setTextBoxStyle(juce::Slider::TextBoxRight, false, 48, 22);
+    content.addChildComponent(fxBtoA);
+    sliderAtts.push_back(std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment>(apvts, "fxBtoA", fxBtoA));
     updateTabVisibility();
 
     // Lay out all child widgets at fixed base coordinates inside `content`
-    tabLayersBtn.setBounds(28, 70, 82, 22);
-    tabCordsBtn.setBounds(115, 70, 102, 22);
-    tabFGBtn.setBounds(222, 70, 94, 22);
-    tabScopesBtn.setBounds(321, 70, 76, 22);
+    tabLayersBtn.setBounds(28, 70, 72, 22);
+    tabCordsBtn.setBounds(105, 70, 96, 22);
+    tabFGBtn.setBounds(206, 70, 88, 22);
+    tabScopesBtn.setBounds(299, 70, 68, 22);
+    tabFXBtn.setBounds(372, 70, 66, 22);
     liveScopes.setBounds(20, 110, 860, 446);
+
+    // FX A/B panel layout
+    fxATypeBox.setBounds(48, 166, 240, 28);
+    fxAMix.setBounds(58, 238, 92, 88);
+    fxAParam.setBounds(184, 238, 92, 88);
+    fxAFb.setBounds(310, 238, 92, 88);
+
+    fxBTypeBox.setBounds(486, 166, 240, 28);
+    fxBMix.setBounds(496, 238, 92, 88);
+    fxBParam.setBounds(622, 238, 92, 88);
+    fxBFb.setBounds(748, 238, 92, 88);
+
+    fxBtoA.setBounds(210, 466, 360, 28);
 
     fg1Btn.setBounds(30, 120, 68, 26);
     fg2Btn.setBounds(104, 120, 68, 26);
@@ -263,7 +307,11 @@ void UltraProteusAudioProcessorEditor::updateTabVisibility() {
     const bool showCords  = (activeTab == 1);
     const bool showFG     = (activeTab == 2);
     const bool showScopes = (activeTab == 3);
+    const bool showFX     = (activeTab == 4);
     liveScopes.setVisible(showScopes);
+    fxATypeBox.setVisible(showFX); fxAMix.setVisible(showFX); fxAParam.setVisible(showFX); fxAFb.setVisible(showFX);
+    fxBTypeBox.setVisible(showFX); fxBMix.setVisible(showFX); fxBParam.setVisible(showFX); fxBFb.setVisible(showFX);
+    fxBtoA.setVisible(showFX);
     if (showScopes) startTimerHz(30);
     else            stopTimer();
 
@@ -315,6 +363,7 @@ void UltraProteusAudioProcessorEditor::updateTabVisibility() {
     styleTab(tabCordsBtn,  showCords);
     styleTab(tabFGBtn,     showFG);
     styleTab(tabScopesBtn, showScopes);
+    styleTab(tabFXBtn,     showFX);
     styleTab(fg1Btn, activeFG == 0);
     styleTab(fg2Btn, activeFG == 1);
 }
@@ -337,12 +386,12 @@ void UltraProteusAudioProcessorEditor::paintFaceplate(juce::Graphics& g) {
     g.drawText("Pro", 98, 20, 62, 32, juce::Justification::centredLeft);
     g.setColour(juce::Colour(0xff9aa1aa));
     g.setFont(juce::FontOptions(9.5f, juce::Font::bold));
-    g.drawText("Z-PLANE v0.5.3  //  OPEN SOURCE", 28, 50, 180, 12, juce::Justification::centredLeft);
+    g.drawText("Z-PLANE v0.6.0  //  OPEN SOURCE", 28, 50, 180, 12, juce::Justification::centredLeft);
 
     // 3. Authentic Recessed 16x2 Backlit Lime-Green LCD in Center of Header
     const int priIdx = static_cast<int>(processor.getAPVTS().getRawParameterValue("priCube")->load());
     const auto* priCube = processor.getCubeLibrary().getCube(priIdx);
-    const juce::String line1 = juce::String("C01 ") + (activeTab == 0 ? "DUAL LAYER  " : (activeTab == 1 ? "PATCHCORDS  " : (activeTab == 2 ? (activeFG == 0 ? "FUNC GEN 1  " : "FUNC GEN 2  ") : "LIVE SCOPES ")));
+    const juce::String line1 = juce::String("C01 ") + (activeTab == 0 ? "DUAL LAYER  " : (activeTab == 1 ? "PATCHCORDS  " : (activeTab == 2 ? (activeFG == 0 ? "FUNC GEN 1  " : "FUNC GEN 2  ") : (activeTab == 3 ? "LIVE SCOPES " : "DUAL FX A/B "))));
     const juce::String line2 = (priCube != nullptr) ? juce::String(priCube->name) : "U01 Init";
     UltraProLookAndFeel::drawGreenLCD(g, juce::Rectangle<float>(214.0f, 15.0f, 266.0f, 52.0f), line1, line2);
 
@@ -455,6 +504,61 @@ void UltraProteusAudioProcessorEditor::paintFaceplate(juce::Graphics& g) {
         g.setFont(juce::FontOptions(12.0f, juce::Font::bold));
         for (int s = 0; s < 8; ++s)
             g.drawText(juce::String(s), 28, 178 + s * 44, 34, 28, juce::Justification::centred);
+    }
+ else if (activeTab == 4) {
+        drawPanel(20.0f, 110.0f, 422.0f, 274.0f);
+        drawPanel(458.0f, 110.0f, 422.0f, 274.0f);
+        drawPanel(20.0f, 400.0f, 860.0f, 156.0f);
+
+        // FX A header
+        g.setColour(juce::Colour(0xff76f51b));
+        g.fillRect(36, 126, 4, 16);
+        g.setColour(juce::Colour(0xffeef1f4));
+        g.setFont(juce::FontOptions(13.0f, juce::Font::bold));
+        g.drawText("FX A   //   SPACE & MODULATION", 48, 122, 360, 22, juce::Justification::centredLeft);
+        g.setColour(juce::Colour(0xff9aa1aa));
+        g.setFont(juce::FontOptions(10.0f, juce::Font::bold));
+        g.drawText("EFFECT TYPE", 48, 150, 140, 14, juce::Justification::centredLeft);
+        const char* aLbls[] = { "MIX", "TIME / RATE", "FB / DEPTH" };
+        for (int i = 0; i < 3; ++i)
+            g.drawText(aLbls[i], 58 + i * 126, 220, 92, 14, juce::Justification::centred);
+
+        // FX B header
+        g.setColour(juce::Colour(0xff5cc9f5));
+        g.fillRect(474, 126, 4, 16);
+        g.setColour(juce::Colour(0xffeef1f4));
+        g.setFont(juce::FontOptions(13.0f, juce::Font::bold));
+        g.drawText("FX B   //   DRIVE, MOD & RING", 486, 122, 360, 22, juce::Justification::centredLeft);
+        g.setColour(juce::Colour(0xff9aa1aa));
+        g.setFont(juce::FontOptions(10.0f, juce::Font::bold));
+        g.drawText("EFFECT TYPE", 486, 150, 140, 14, juce::Justification::centredLeft);
+        const char* bLbls[] = { "MIX", "RATE / DRV", "FB / DEPTH" };
+        for (int i = 0; i < 3; ++i)
+            g.drawText(bLbls[i], 496 + i * 126, 220, 92, 14, juce::Justification::centred);
+
+        // Bottom B -> A routing panel
+        g.setColour(juce::Colour(0xffd82d23));
+        g.fillRect(36, 418, 4, 16);
+        g.setColour(juce::Colour(0xffeef1f4));
+        g.setFont(juce::FontOptions(13.0f, juce::Font::bold));
+        g.drawText("B -> A  SERIES / PARALLEL ROUTING", 48, 414, 380, 22, juce::Justification::centredLeft);
+
+        g.setColour(juce::Colour(0xffcfd4da));
+        g.setFont(juce::FontOptions(11.0f, juce::Font::bold));
+        g.drawText("FX B -> FX A SEND:", 48, 468, 152, 24, juce::Justification::centredLeft);
+
+        const int bToAVal = static_cast<int>(processor.getAPVTS().getRawParameterValue("fxBtoA")->load());
+        const juce::String modeStr = (bToAVal >= 101)
+            ? "MODE: 101 (B ONLY -> A)"
+            : ("MODE: " + juce::String(bToAVal) + "% B INTO A");
+        g.setColour(bToAVal >= 101 ? juce::Colour(0xff76f51b) : juce::Colour(0xff5cc9f5));
+        g.setFont(juce::FontOptions(11.5f, juce::Font::bold));
+        g.drawText(modeStr, 590, 468, 260, 24, juce::Justification::centredLeft);
+
+        g.setColour(juce::Colour(0xff8c939c));
+        g.setFont(juce::FontOptions(10.0f));
+        g.drawText("SIGNAL FLOW:   DUAL LAYERS  ->  FX B  ->  [B->A 0..100% / 101=ONLY]  ->  FX A  ->  STEREO OUT",
+                   48, 514, 804, 18, juce::Justification::centredLeft);
     }
 
     g.setColour(juce::Colour(0xff8c939c));
