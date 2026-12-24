@@ -29,6 +29,7 @@ UltraProteusAudioProcessorEditor::UltraProteusAudioProcessorEditor(UltraProteusA
     content.addAndMakeVisible(tabFXBtn);
     content.addAndMakeVisible(tabPresetsBtn);
     content.addAndMakeVisible(tabLFOsBtn);
+    content.addAndMakeVisible(tabSamplesBtn);
     content.addChildComponent(liveScopes);
     tabLayersBtn.onClick = [this] { activeTab = 0; updateTabVisibility(); content.repaint(); };
     tabCordsBtn.onClick  = [this] { activeTab = 1; updateTabVisibility(); content.repaint(); };
@@ -37,6 +38,7 @@ UltraProteusAudioProcessorEditor::UltraProteusAudioProcessorEditor(UltraProteusA
     tabFXBtn.onClick      = [this] { activeTab = 4; updateTabVisibility(); content.repaint(); };
     tabPresetsBtn.onClick = [this] { activeTab = 5; refreshPresetList(); updateTabVisibility(); content.repaint(); };
     tabLFOsBtn.onClick    = [this] { activeTab = 6; updateTabVisibility(); content.repaint(); };
+    tabSamplesBtn.onClick = [this] { activeTab = 7; updateTabVisibility(); content.repaint(); };
 
     content.addChildComponent(fg1Btn);
     content.addChildComponent(fg2Btn);
@@ -146,16 +148,50 @@ UltraProteusAudioProcessorEditor::UltraProteusAudioProcessorEditor(UltraProteusA
     makeLFOKnob(lfo2Delay,    "lfo2Delay");
     makeLFOKnob(lfo2Var,      "lfo2Var");
     makeLFOKnob(lfo2Amt,      "lfo2Amt");
+
+    // Setup v0.8.0 Per-Layer Sample Controls
+    auto setupSmp = [this, &apvts](SampleCtrlWidgets& sw, const juce::String& pfx) {
+        auto mk = [this, &apvts](juce::Slider& s, const juce::String& id) {
+            s.setSliderStyle(juce::Slider::RotaryHorizontalVerticalDrag);
+            s.setTextBoxStyle(juce::Slider::TextBoxBelow, false, 54, 16);
+            content.addChildComponent(s);
+            sliderAtts.push_back(std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment>(apvts, id, s));
+        };
+        mk(sw.start, pfx + "Start");
+        mk(sw.trans, pfx + "Trans");
+        mk(sw.pan,   pfx + "Pan");
+        content.addChildComponent(sw.loopBtn);
+        content.addChildComponent(sw.revBtn);
+        buttonAtts.push_back(std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment>(apvts, pfx + "Loop",   sw.loopBtn));
+        buttonAtts.push_back(std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment>(apvts, pfx + "SmpRev", sw.revBtn));
+    };
+    setupSmp(priSmp, "pri");
+    setupSmp(secSmp, "sec");
     updateTabVisibility();
 
     // Lay out all child widgets at fixed base coordinates inside `content`
-    tabLayersBtn.setBounds(28, 70, 58, 22);
-    tabCordsBtn.setBounds(90, 70, 80, 22);
-    tabFGBtn.setBounds(174, 70, 72, 22);
-    tabScopesBtn.setBounds(250, 70, 56, 22);
-    tabFXBtn.setBounds(310, 70, 50, 22);
-    tabLFOsBtn.setBounds(364, 70, 44, 22);
-    tabPresetsBtn.setBounds(412, 70, 62, 22);
+    tabLayersBtn.setBounds(28, 70, 52, 22);
+    tabCordsBtn.setBounds(84, 70, 52, 22);
+    tabFGBtn.setBounds(140, 70, 38, 22);
+    tabScopesBtn.setBounds(182, 70, 54, 22);
+    tabFXBtn.setBounds(240, 70, 34, 22);
+    tabLFOsBtn.setBounds(278, 70, 40, 22);
+    tabSamplesBtn.setBounds(322, 70, 42, 22);
+    tabPresetsBtn.setBounds(368, 70, 64, 22);
+    tabCordsBtn.setButtonText("CORDS");
+    tabFGBtn.setButtonText("FGs");
+    tabFXBtn.setButtonText("FX");
+
+    // SMP tab layout (Primary top card, Secondary bottom card)
+    auto laySmp = [](SampleCtrlWidgets& sw, int yTop) {
+        sw.start.setBounds(48, yTop + 64, 96, 90);
+        sw.trans.setBounds(176, yTop + 64, 96, 90);
+        sw.pan.setBounds(304, yTop + 64, 96, 90);
+        sw.loopBtn.setBounds(456, yTop + 82, 108, 28);
+        sw.revBtn.setBounds(588, yTop + 82, 128, 28);
+    };
+    laySmp(priSmp, 110);
+    laySmp(secSmp, 304);
 
     // LFOs tab layout
     lfo1ShapeBox.setBounds(48, 174, 180, 28);
@@ -401,6 +437,13 @@ void UltraProteusAudioProcessorEditor::updateTabVisibility() {
     const bool showFX      = (activeTab == 4);
     const bool showPresets = (activeTab == 5);
     const bool showLFOs    = (activeTab == 6);
+    const bool showSmp     = (activeTab == 7);
+    auto setSmpVis = [](SampleCtrlWidgets& sw, bool v) {
+        sw.start.setVisible(v); sw.trans.setVisible(v); sw.pan.setVisible(v);
+        sw.loopBtn.setVisible(v); sw.revBtn.setVisible(v);
+    };
+    setSmpVis(priSmp, showSmp);
+    setSmpVis(secSmp, showSmp);
     lfo1ShapeBox.setVisible(showLFOs); lfo2ShapeBox.setVisible(showLFOs);
     lfo1RateEdit.setVisible(showLFOs); lfo1Delay.setVisible(showLFOs); lfo1Var.setVisible(showLFOs); lfo1Amt.setVisible(showLFOs);
     lfo2RateEdit.setVisible(showLFOs); lfo2Delay.setVisible(showLFOs); lfo2Var.setVisible(showLFOs); lfo2Amt.setVisible(showLFOs);
@@ -471,6 +514,7 @@ void UltraProteusAudioProcessorEditor::updateTabVisibility() {
     styleTab(tabFXBtn,      showFX);
     styleTab(tabPresetsBtn, showPresets);
     styleTab(tabLFOsBtn,    showLFOs);
+    styleTab(tabSamplesBtn, showSmp);
     styleTab(fg1Btn, activeFG == 0);
     styleTab(fg2Btn, activeFG == 1);
 }
@@ -493,12 +537,12 @@ void UltraProteusAudioProcessorEditor::paintFaceplate(juce::Graphics& g) {
     g.drawText("Pro", 98, 20, 62, 32, juce::Justification::centredLeft);
     g.setColour(juce::Colour(0xff9aa1aa));
     g.setFont(juce::FontOptions(9.5f, juce::Font::bold));
-    g.drawText("Z-PLANE v0.7.1  //  OPEN SOURCE", 28, 50, 180, 12, juce::Justification::centredLeft);
+    g.drawText("Z-PLANE v0.8.0  //  OPEN SOURCE", 28, 50, 180, 12, juce::Justification::centredLeft);
 
     // 3. Authentic Recessed 16x2 Backlit Lime-Green LCD in Center of Header
     const int priIdx = static_cast<int>(processor.getAPVTS().getRawParameterValue("priCube")->load());
     const auto* priCube = processor.getCubeLibrary().getCube(priIdx);
-    const juce::String line1 = juce::String("C01 ") + (activeTab == 0 ? "DUAL LAYER  " : (activeTab == 1 ? "PATCHCORDS  " : (activeTab == 2 ? (activeFG == 0 ? "FUNC GEN 1  " : "FUNC GEN 2  ") : (activeTab == 3 ? "LIVE SCOPES " : (activeTab == 4 ? "DUAL FX A/B " : (activeTab == 5 ? "PRESETS     " : "LFO ENGINE  "))))));
+    const juce::String line1 = juce::String("C01 ") + (activeTab == 0 ? "DUAL LAYER  " : (activeTab == 1 ? "PATCHCORDS  " : (activeTab == 2 ? (activeFG == 0 ? "FUNC GEN 1  " : "FUNC GEN 2  ") : (activeTab == 3 ? "LIVE SCOPES " : (activeTab == 4 ? "DUAL FX A/B " : (activeTab == 5 ? "PRESETS     " : (activeTab == 6 ? "LFO ENGINE  " : "SAMPLE CTRL ")))))));
     const juce::String activePName = processor.getPresetManager().getCurrentPresetName();
     const juce::String line2 = activePName.isNotEmpty()
         ? activePName
@@ -745,6 +789,39 @@ void UltraProteusAudioProcessorEditor::paintFaceplate(juce::Graphics& g) {
         g.setFont(juce::FontOptions(11.0f));
         g.drawText("HARDWARE SPEC:   Rate 0.052 - 25 Hz   |   Delay 0 - 13 s (smooth fade-in)   |   Variation 0 - 127 (per-note organic drift)   |   Amount -128..+127",
                    38, 498, 824, 24, juce::Justification::centred);
+    } else if (activeTab == 7) {
+        auto drawSmpCard = [&](int yTop, const char* title, const juce::String& fileName, juce::Colour col) {
+            drawPanel(20.0f, static_cast<float>(yTop), 860.0f, 178.0f);
+            g.setColour(col);
+            g.fillRect(38, yTop + 16, 4, 16);
+            g.setColour(juce::Colour(0xffeef1f4));
+            g.setFont(juce::FontOptions(13.0f, juce::Font::bold));
+            g.drawText(title, 50, yTop + 12, 240, 22, juce::Justification::centredLeft);
+
+            g.setColour(juce::Colour(0xff9aa1aa));
+            g.setFont(juce::FontOptions(11.0f));
+            g.drawText("WAV: " + fileName, 310, yTop + 12, 540, 22, juce::Justification::centredRight);
+
+            g.setColour(juce::Colour(0xffd4d9df));
+            g.setFont(juce::FontOptions(10.0f, juce::Font::bold));
+            g.drawText("START* (0-99%)", 48,  yTop + 46, 96, 14, juce::Justification::centred);
+            g.drawText("TRANSPOSE (st)", 176, yTop + 46, 96, 14, juce::Justification::centred);
+            g.drawText("PAN (L / C / R)", 304, yTop + 46, 96, 14, juce::Justification::centred);
+
+            g.setColour(juce::Colour(0xff8c939c));
+            g.setFont(juce::FontOptions(10.0f));
+            g.drawText("PLAYBACK MODE", 456, yTop + 60, 220, 14, juce::Justification::centredLeft);
+            g.drawText("Equal-power stereo pan feeds directly into FX A/B.  START* is latched at Note-On.",
+                       456, yTop + 126, 390, 18, juce::Justification::centredLeft);
+        };
+
+        drawSmpCard(110, "PRIMARY SAMPLE CONTROLS",   processor.getPrimarySampleName(),   juce::Colour(0xff76f51b));
+        drawSmpCard(304, "SECONDARY SAMPLE CONTROLS", processor.getSecondarySampleName(), juce::Colour(0xff5cc9f5));
+        drawPanel(20.0f, 496.0f, 860.0f, 60.0f);
+        g.setColour(juce::Colour(0xffcfd4da));
+        g.setFont(juce::FontOptions(10.5f));
+        g.drawText("TIP:  Load the same WAV on both layers, pan Primary left (-0.7) & Secondary right (+0.7), offset Secondary Start* slightly, or flip Reverse for huge stereo pads!",
+                   36, 514, 828, 24, juce::Justification::centred);
     }
 
     g.setColour(juce::Colour(0xff8c939c));

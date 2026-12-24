@@ -19,6 +19,7 @@ struct LayerParams {
     float filterLevel = 1.0f;   // Note-On: Filter Level
     bool filterReverse = false; // Note-On: flips Morph, FreqTrk, and Transform 2
     EnvelopeParams ampEnv{};    // Independent Alternate Volume AHDSR (0..99)
+    SamplePlayParams sample{};  // Start, Loop, Reverse, Transpose, Pan
 };
 
 struct VoiceParams {
@@ -96,8 +97,8 @@ public:
         lfo1Gen.noteOn(p1, seedBase ^ 0xA5A5A5A5u);
         lfo2Gen.noteOn(p2, seedBase ^ 0x5A5A5A5Au);
 
-        priOsc.noteOn(static_cast<float>(midiNote));
-        secOsc.noteOn(static_cast<float>(midiNote));
+        priOsc.noteOn(static_cast<float>(midiNote), vp.primary.sample);
+        secOsc.noteOn(static_cast<float>(midiNote), vp.secondary.sample);
 
         // Build Note-On source snapshot (strictly latched for voice lifetime)
         ModSourcesState st;
@@ -184,7 +185,14 @@ public:
     float getLastFg2()      const noexcept { return lastFg2; }
 
     float processSample(const VoiceParams& vp, const GlobalMidiState& midi) noexcept {
-        if (!active) return 0.0f;
+        float L = 0.0f, R = 0.0f;
+        processSampleStereo(L, R, vp, midi);
+        return 0.5f * (L + R);
+    }
+
+    void processSampleStereo(float& outL, float& outR, const VoiceParams& vp, const GlobalMidiState& midi) noexcept {
+        outL = 0.0f; outR = 0.0f;
+        if (!active) return;
 
         const float env1 = priEnv.processSample();
         const float env2 = secEnv.processSample();
@@ -199,7 +207,7 @@ public:
             lastPriEnv = 0.0f;
             lastSecEnv = 0.0f;
             lastAuxEnv = 0.0f;
-            return 0.0f;
+            return;
         }
 
         const auto* mm = vp.modMatrix;
@@ -262,8 +270,16 @@ public:
         const float out2 = secFilter.processSample(
             secTone.processSample(secOsc.processSample(secPitch))) * env2;
 
-        const float mixed = out1 * (1.0f - mix) + out2 * mix;
-        return mixed * velocity * vp.masterGain * ampMod;
+        const float g1 = (1.0f - mix) * velocity * vp.masterGain * ampMod;
+        const float g2 = mix * velocity * vp.masterGain * ampMod;
+        // Equal-power stereo panning per layer (-1 = L, 0 = C, +1 = R)
+        constexpr float kHalfPi = 1.5707963267948966f;
+        const float a1 = (std::clamp(vp.primary.sample.pan, -1.0f, 1.0f) * 0.5f + 0.5f) * kHalfPi;
+        const float a2 = (std::clamp(vp.secondary.sample.pan, -1.0f, 1.0f) * 0.5f + 0.5f) * kHalfPi;
+        const float s1 = out1 * g1;
+        const float s2 = out2 * g2;
+        outL = s1 * std::cos(a1) * 1.4142135f + s2 * std::cos(a2) * 1.4142135f;
+        outR = s1 * std::sin(a1) * 1.4142135f + s2 * std::sin(a2) * 1.4142135f;
     }
 
 private:

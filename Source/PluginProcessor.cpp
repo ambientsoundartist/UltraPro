@@ -174,6 +174,20 @@ juce::AudioProcessorValueTreeState::ParameterLayout UltraProteusAudioProcessor::
         p.push_back(std::make_unique<juce::AudioParameterInt>("lfo2Amt",      "LFO 2 Amount", -128, 127, 127));
     }
 
+
+    // v0.8.0 Per-Layer Sample Controls (Start*, Loop, Reverse, Pan, Transpose)
+    {
+        auto addSmp = [&](const juce::String& pfx) {
+            p.push_back(std::make_unique<juce::AudioParameterFloat>(pfx + "Start",  pfx + " Start*",    0.0f,  0.99f, 0.0f));
+            p.push_back(std::make_unique<juce::AudioParameterBool> (pfx + "Loop",   pfx + " Loop",      true));
+            p.push_back(std::make_unique<juce::AudioParameterBool> (pfx + "SmpRev", pfx + " Reverse",   false));
+            p.push_back(std::make_unique<juce::AudioParameterFloat>(pfx + "Pan",    pfx + " Pan",      -1.0f,  1.0f,  0.0f));
+            p.push_back(std::make_unique<juce::AudioParameterInt>  (pfx + "Trans",  pfx + " Transpose", -24,   24,    0));
+        };
+        addSmp("pri");
+        addSmp("sec");
+    }
+
     return { p.begin(), p.end() };
 }
 
@@ -287,6 +301,7 @@ void UltraProteusAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer, 
     vp.primary.filterLevel   = loadF("priLevel");
     vp.primary.filterReverse = loadF("priReverse") > 0.5f;
     vp.primary.ampEnv        = { 0.0f, loadF("priA"), loadF("priH"), loadF("priD"), loadF("priS"), loadF("priR"), 1.0f };
+    vp.primary.sample        = { loadF("priStart"), loadF("priLoop") > 0.5f, loadF("priSmpRev") > 0.5f, loadF("priTrans"), loadF("priPan") };
 
     vp.secondary.cubeIndex     = static_cast<int>(loadF("secCube"));
     vp.secondary.cube          = cubeLibrary.getCube(vp.secondary.cubeIndex);
@@ -297,6 +312,7 @@ void UltraProteusAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer, 
     vp.secondary.filterLevel   = loadF("secLevel");
     vp.secondary.filterReverse = loadF("secReverse") > 0.5f;
     vp.secondary.ampEnv        = { 0.0f, loadF("secA"), loadF("secH"), loadF("secD"), loadF("secS"), loadF("secR"), 1.0f };
+    vp.secondary.sample        = { loadF("secStart"), loadF("secLoop") > 0.5f, loadF("secSmpRev") > 0.5f, loadF("secTrans"), loadF("secPan") };
 
     vp.auxEnv = { loadF("auxDelay"), loadF("auxA"), loadF("auxH"), loadF("auxD"), loadF("auxS"), loadF("auxR"), loadF("auxAmt") };
 
@@ -343,12 +359,16 @@ void UltraProteusAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer, 
     const int n = buffer.getNumSamples();
     int wPos = telemetry.writePos.load(std::memory_order_relaxed);
     for (int i = 0; i < n; ++i) {
-        float sum = 0.0f;
+        float outL = 0.0f;
+        float outR = 0.0f;
         for (auto& v : voices) {
-            if (v.isActive()) sum += v.processSample(vp, midiState);
+            if (v.isActive()) {
+                float vL = 0.0f, vR = 0.0f;
+                v.processSampleStereo(vL, vR, vp, midiState);
+                outL += vL;
+                outR += vR;
+            }
         }
-        float outL = sum;
-        float outR = sum;
         dualFX.processStereo(outL, outR,
                              fxAType, fxAMix, fxAParam, fxAFb,
                              fxBType, fxBMix, fxBParam, fxBFb,

@@ -69,7 +69,7 @@ private:
     FaceplateContent content;
     LiveScopes liveScopes;
 
-    int activeTab = 0; // 0 = LAYERS, 1 = PATCHCORDS, 2 = FUNC GENS, 3 = SCOPES, 4 = FX A/B, 5 = PRESETS, 6 = LFOs
+    int activeTab = 0; // 0=LAYERS, 1=CORDS, 2=FGs, 3=SCOPES, 4=FX, 5=PRESETS, 6=LFOs, 7=SMP
     int activeFG = 0;  // 0 = FG1, 1 = FG2
 
     juce::TextButton tabLayersBtn { "LAYERS" };
@@ -79,6 +79,7 @@ private:
     juce::TextButton tabFXBtn      { "FX A/B" };
     juce::TextButton tabPresetsBtn { "PRESETS" };
     juce::TextButton tabLFOsBtn    { "LFOs" };
+    juce::TextButton tabSamplesBtn { "SMP" };
 
     juce::TextButton fg1Btn { "FG 1" };
     juce::TextButton fg2Btn { "FG 2" };
@@ -98,6 +99,14 @@ private:
     juce::ComboBox lfo1ShapeBox, lfo2ShapeBox;
     juce::Slider lfo1RateEdit, lfo1Delay, lfo1Var, lfo1Amt;
     juce::Slider lfo2RateEdit, lfo2Delay, lfo2Var, lfo2Amt;
+
+    // v0.8.0 Per-Layer Sample Controls
+    struct SampleCtrlWidgets {
+        juce::Slider start, trans, pan;
+        juce::ToggleButton loopBtn { "LOOP" };
+        juce::ToggleButton revBtn  { "REVERSE" };
+    };
+    SampleCtrlWidgets priSmp, secSmp;
 
     void loadSelectedPreset();
     void saveCurrentPreset();
