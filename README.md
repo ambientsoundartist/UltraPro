@@ -19,28 +19,28 @@ A clean-room, open-source VST3 instrument inspired by the **1994 E-mu UltraProte
 ## Screenshots
 
 ### Dual Layers & Aux DAHDSR
-[screenshots/ss1.PNG]
+<img src="screenshots/ss1.PNG" alt="Dual Layers & Aux DAHDSR" width="100%" />
 
 ### 10+10 PatchCord Matrix (Note-On & Realtime)
-[screenshots/ss2.PNG]
+<img src="screenshots/ss2.PNG" alt="10+10 PatchCord Matrix" width="100%" />
 
 ### 8-Segment, 63-Shape Function Generators
-[screenshots/ss3.PNG]
+<img src="screenshots/ss3.PNG" alt="8-Segment, 63-Shape Function Generators" width="100%" />
 
 ### Live Oscilloscope, Envelopes & Dual 14-Pole Z-Plane Filter Display
-[screenshots/ss4.jpg]
+<img src="screenshots/ss4.PNG" alt="Live Oscilloscope, Envelopes & Dual 14-Pole Z-Plane Filter Display" width="100%" />
 
 ### Stereo Dual Digital FX (A/B) with B → A Routing
-[screenshots/ss5.PNG]
+<img src="screenshots/ss5.PNG" alt="Stereo Dual Digital FX (A/B)" width="100%" />
 
 ### Preset Library (`.up94`) & Self-Contained WAV Manager
-[screenshots/ss6.PNG]
+<img src="screenshots/ss6.PNG" alt="Preset Library & WAV Manager" width="100%" />
 
 ### Per-Layer Sample Controls (`Start*`, `Transpose`, `Pan`, `Loop`, `Reverse`)
-[screenshots/ss7.PNG]
+<img src="screenshots/ss7.PNG" alt="Per-Layer Sample Controls" width="100%" />
 
 ### 5-Waveform LFO Engine
-[screenshots/ss8.PNG]
+<img src="screenshots/ss8.PNG" alt="5-Waveform LFO Engine" width="100%" />
 
 ## Important Note on "Exact" Hardware Emulation
 
