@@ -5,6 +5,7 @@
 #include "FunctionGenerator.h"
 #include "Envelopes.h"
 #include "ModMatrix.h"
+#include "LFO.h"
 
 namespace up94 {
 
@@ -29,6 +30,8 @@ struct VoiceParams {
     float layerMix = 0.0f;      // 0.0 = Primary only, 1.0 = Secondary only
     float lfo1RateHz = 1.6f;
     float lfo2RateHz = 0.7f;
+    LFOParams lfo1{};
+    LFOParams lfo2{};
     float masterGain = 0.35f;
     const ModMatrix* modMatrix = nullptr;
     std::array<FGSegment, 8> fg1Segs{};
@@ -63,6 +66,8 @@ public:
         auxEnv.prepare(sampleRate);
         fg1.prepare(sampleRate);
         fg2.prepare(sampleRate);
+        lfo1Gen.prepare(sampleRate);
+        lfo2Gen.prepare(sampleRate);
     }
 
     void setPrimarySample(const std::vector<float>* data, double sourceSampleRate = 44100.0) noexcept {
@@ -83,10 +88,13 @@ public:
         active = true;
         note = midiNote;
         velocity = vel01;
-        lfo1Phase = 0.0;
-        lfo2Phase = 0.0;
         lastLfo1 = 0.0f;
         lastLfo2 = 0.0f;
+        LFOParams p1 = vp.lfo1; p1.rateHz = vp.lfo1RateHz;
+        LFOParams p2 = vp.lfo2; p2.rateHz = vp.lfo2RateHz;
+        const uint32_t seedBase = static_cast<uint32_t>(midiNote * 7919 + static_cast<int>(vel01 * 127.0f) * 131 + noteCounter++);
+        lfo1Gen.noteOn(p1, seedBase ^ 0xA5A5A5A5u);
+        lfo2Gen.noteOn(p2, seedBase ^ 0x5A5A5A5Au);
 
         priOsc.noteOn(static_cast<float>(midiNote));
         secOsc.noteOn(static_cast<float>(midiNote));
@@ -213,16 +221,10 @@ public:
 
         const float r1Mod = (mm != nullptr) ? mm->sumRealtime(RealtimeDest::LFO1Rate, preLfo) : 0.0f;
         const float r2Mod = (mm != nullptr) ? mm->sumRealtime(RealtimeDest::LFO2Rate, preLfo) : 0.0f;
-        const float r1 = std::clamp(vp.lfo1RateHz + r1Mod * 12.0f, 0.05f, 25.0f);
-        const float r2 = std::clamp(vp.lfo2RateHz + r2Mod * 12.0f, 0.05f, 25.0f);
-
-        lfo1Phase += r1 / sr;
-        if (lfo1Phase >= 1.0) lfo1Phase -= 1.0;
-        lfo2Phase += r2 / sr;
-        if (lfo2Phase >= 1.0) lfo2Phase -= 1.0;
-
-        lastLfo1 = std::sin(6.2831853071795864769f * static_cast<float>(lfo1Phase));
-        lastLfo2 = std::sin(6.2831853071795864769f * static_cast<float>(lfo2Phase));
+        LFOParams p1 = vp.lfo1; p1.rateHz = vp.lfo1RateHz;
+        LFOParams p2 = vp.lfo2; p2.rateHz = vp.lfo2RateHz;
+        lastLfo1 = lfo1Gen.processSample(p1, r1Mod * 12.0f);
+        lastLfo2 = lfo2Gen.processSample(p2, r2Mod * 12.0f);
         preLfo.lfo1 = lastLfo1;
         preLfo.lfo2 = lastLfo2;
 
@@ -265,8 +267,8 @@ private:
     bool active = false;
     int note = 60;
     float velocity = 1.0f;
-    double lfo1Phase = 0.0;
-    double lfo2Phase = 0.0;
+    LFO lfo1Gen, lfo2Gen;
+    uint32_t noteCounter = 1;
     float lastLfo1 = 0.0f;
     float lastLfo2 = 0.0f;
 

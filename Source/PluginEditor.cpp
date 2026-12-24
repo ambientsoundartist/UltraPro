@@ -28,6 +28,7 @@ UltraProteusAudioProcessorEditor::UltraProteusAudioProcessorEditor(UltraProteusA
     content.addAndMakeVisible(tabScopesBtn);
     content.addAndMakeVisible(tabFXBtn);
     content.addAndMakeVisible(tabPresetsBtn);
+    content.addAndMakeVisible(tabLFOsBtn);
     content.addChildComponent(liveScopes);
     tabLayersBtn.onClick = [this] { activeTab = 0; updateTabVisibility(); content.repaint(); };
     tabCordsBtn.onClick  = [this] { activeTab = 1; updateTabVisibility(); content.repaint(); };
@@ -35,6 +36,7 @@ UltraProteusAudioProcessorEditor::UltraProteusAudioProcessorEditor(UltraProteusA
     tabScopesBtn.onClick = [this] { activeTab = 3; updateTabVisibility(); content.repaint(); };
     tabFXBtn.onClick      = [this] { activeTab = 4; updateTabVisibility(); content.repaint(); };
     tabPresetsBtn.onClick = [this] { activeTab = 5; refreshPresetList(); updateTabVisibility(); content.repaint(); };
+    tabLFOsBtn.onClick    = [this] { activeTab = 6; updateTabVisibility(); content.repaint(); };
 
     content.addChildComponent(fg1Btn);
     content.addChildComponent(fg2Btn);
@@ -117,15 +119,56 @@ UltraProteusAudioProcessorEditor::UltraProteusAudioProcessorEditor(UltraProteusA
     presetDeleteBtn.onClick  = [this] { deleteSelectedPreset(); };
     presetRefreshBtn.onClick = [this] { refreshPresetList(); };
     presetOpenDirBtn.onClick = [] { PresetManager::ensureFoldersExist(); PresetManager::getPresetsDir().revealToUser(); };
+
+    // Setup v0.7.0 5-Waveform LFO widgets
+    for (int i = 0; i < up94::LFO::kNumShapes; ++i) {
+        lfo1ShapeBox.addItem(up94::LFO::shapeName(i), i + 1);
+        lfo2ShapeBox.addItem(up94::LFO::shapeName(i), i + 1);
+    }
+    lfo1ShapeBox.onChange = [this] { content.repaint(); };
+    lfo2ShapeBox.onChange = [this] { content.repaint(); };
+    content.addChildComponent(lfo1ShapeBox);
+    content.addChildComponent(lfo2ShapeBox);
+    comboAtts.push_back(std::make_unique<juce::AudioProcessorValueTreeState::ComboBoxAttachment>(apvts, "lfo1Shape", lfo1ShapeBox));
+    comboAtts.push_back(std::make_unique<juce::AudioProcessorValueTreeState::ComboBoxAttachment>(apvts, "lfo2Shape", lfo2ShapeBox));
+
+    auto makeLFOKnob = [this, &apvts](juce::Slider& s, const char* id) {
+        s.setSliderStyle(juce::Slider::RotaryHorizontalVerticalDrag);
+        s.setTextBoxStyle(juce::Slider::TextBoxBelow, false, 52, 16);
+        content.addChildComponent(s);
+        sliderAtts.push_back(std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment>(apvts, id, s));
+    };
+    makeLFOKnob(lfo1RateEdit, "lfo1Rate");
+    makeLFOKnob(lfo1Delay,    "lfo1Delay");
+    makeLFOKnob(lfo1Var,      "lfo1Var");
+    makeLFOKnob(lfo1Amt,      "lfo1Amt");
+    makeLFOKnob(lfo2RateEdit, "lfo2Rate");
+    makeLFOKnob(lfo2Delay,    "lfo2Delay");
+    makeLFOKnob(lfo2Var,      "lfo2Var");
+    makeLFOKnob(lfo2Amt,      "lfo2Amt");
     updateTabVisibility();
 
     // Lay out all child widgets at fixed base coordinates inside `content`
-    tabLayersBtn.setBounds(28, 70, 64, 22);
-    tabCordsBtn.setBounds(96, 70, 88, 22);
-    tabFGBtn.setBounds(188, 70, 78, 22);
-    tabScopesBtn.setBounds(270, 70, 60, 22);
-    tabFXBtn.setBounds(334, 70, 56, 22);
-    tabPresetsBtn.setBounds(394, 70, 70, 22);
+    tabLayersBtn.setBounds(28, 70, 58, 22);
+    tabCordsBtn.setBounds(90, 70, 80, 22);
+    tabFGBtn.setBounds(174, 70, 72, 22);
+    tabScopesBtn.setBounds(250, 70, 56, 22);
+    tabFXBtn.setBounds(310, 70, 50, 22);
+    tabLFOsBtn.setBounds(364, 70, 44, 22);
+    tabPresetsBtn.setBounds(412, 70, 62, 22);
+
+    // LFOs tab layout
+    lfo1ShapeBox.setBounds(48, 174, 180, 28);
+    lfo1RateEdit.setBounds(48, 304, 84, 84);
+    lfo1Delay.setBounds(146, 304, 84, 84);
+    lfo1Var.setBounds(244, 304, 84, 84);
+    lfo1Amt.setBounds(342, 304, 84, 84);
+
+    lfo2ShapeBox.setBounds(486, 174, 180, 28);
+    lfo2RateEdit.setBounds(486, 304, 84, 84);
+    lfo2Delay.setBounds(584, 304, 84, 84);
+    lfo2Var.setBounds(682, 304, 84, 84);
+    lfo2Amt.setBounds(780, 304, 84, 84);
 
     // PRESETS tab layout
     presetNameEdit.setBounds(38, 152, 250, 26);
@@ -357,6 +400,10 @@ void UltraProteusAudioProcessorEditor::updateTabVisibility() {
     const bool showScopes = (activeTab == 3);
     const bool showFX      = (activeTab == 4);
     const bool showPresets = (activeTab == 5);
+    const bool showLFOs    = (activeTab == 6);
+    lfo1ShapeBox.setVisible(showLFOs); lfo2ShapeBox.setVisible(showLFOs);
+    lfo1RateEdit.setVisible(showLFOs); lfo1Delay.setVisible(showLFOs); lfo1Var.setVisible(showLFOs); lfo1Amt.setVisible(showLFOs);
+    lfo2RateEdit.setVisible(showLFOs); lfo2Delay.setVisible(showLFOs); lfo2Var.setVisible(showLFOs); lfo2Amt.setVisible(showLFOs);
     presetNameEdit.setVisible(showPresets);
     presetSaveBtn.setVisible(showPresets);
     presetLoadBtn.setVisible(showPresets);
@@ -423,6 +470,7 @@ void UltraProteusAudioProcessorEditor::updateTabVisibility() {
     styleTab(tabScopesBtn, showScopes);
     styleTab(tabFXBtn,      showFX);
     styleTab(tabPresetsBtn, showPresets);
+    styleTab(tabLFOsBtn,    showLFOs);
     styleTab(fg1Btn, activeFG == 0);
     styleTab(fg2Btn, activeFG == 1);
 }
@@ -445,12 +493,12 @@ void UltraProteusAudioProcessorEditor::paintFaceplate(juce::Graphics& g) {
     g.drawText("Pro", 98, 20, 62, 32, juce::Justification::centredLeft);
     g.setColour(juce::Colour(0xff9aa1aa));
     g.setFont(juce::FontOptions(9.5f, juce::Font::bold));
-    g.drawText("Z-PLANE v0.6.1  //  OPEN SOURCE", 28, 50, 180, 12, juce::Justification::centredLeft);
+    g.drawText("Z-PLANE v0.7.0  //  OPEN SOURCE", 28, 50, 180, 12, juce::Justification::centredLeft);
 
     // 3. Authentic Recessed 16x2 Backlit Lime-Green LCD in Center of Header
     const int priIdx = static_cast<int>(processor.getAPVTS().getRawParameterValue("priCube")->load());
     const auto* priCube = processor.getCubeLibrary().getCube(priIdx);
-    const juce::String line1 = juce::String("C01 ") + (activeTab == 0 ? "DUAL LAYER  " : (activeTab == 1 ? "PATCHCORDS  " : (activeTab == 2 ? (activeFG == 0 ? "FUNC GEN 1  " : "FUNC GEN 2  ") : (activeTab == 3 ? "LIVE SCOPES " : (activeTab == 4 ? "DUAL FX A/B " : "PRESETS     ")))));
+    const juce::String line1 = juce::String("C01 ") + (activeTab == 0 ? "DUAL LAYER  " : (activeTab == 1 ? "PATCHCORDS  " : (activeTab == 2 ? (activeFG == 0 ? "FUNC GEN 1  " : "FUNC GEN 2  ") : (activeTab == 3 ? "LIVE SCOPES " : (activeTab == 4 ? "DUAL FX A/B " : (activeTab == 5 ? "PRESETS     " : "LFO ENGINE  "))))));
     const juce::String activePName = processor.getPresetManager().getCurrentPresetName();
     const juce::String line2 = activePName.isNotEmpty()
         ? activePName
@@ -629,6 +677,74 @@ void UltraProteusAudioProcessorEditor::paintFaceplate(juce::Graphics& g) {
         g.setFont(juce::FontOptions(13.0f, juce::Font::bold));
         g.drawText("PRESET LIBRARY  (.up94)   //   " + juce::String(processor.getPresetManager().getPresetFiles().size()) + " SAVED",
                    50, 122, 520, 22, juce::Justification::centredLeft);
+    } else if (activeTab == 6) {
+        auto drawLFOCard = [&](float x, const char* title, int shape, juce::Colour col) {
+            drawPanel(x, 110.0f, 422.0f, 340.0f);
+            g.setColour(col);
+            g.fillRect(static_cast<int>(x + 16), 126, 4, 16);
+            g.setColour(juce::Colour(0xffeef1f4));
+            g.setFont(juce::FontOptions(13.0f, juce::Font::bold));
+            g.drawText(title, static_cast<int>(x + 28), 122, 320, 22, juce::Justification::centredLeft);
+
+            g.setColour(juce::Colour(0xff9aa1aa));
+            g.setFont(juce::FontOptions(10.0f, juce::Font::bold));
+            g.drawText("WAVEFORM (5 SHAPES)", static_cast<int>(x + 28), 156, 180, 14, juce::Justification::centredLeft);
+
+            // Live waveform preview box on right of dropdown
+            const juce::Rectangle<float> wb(x + 224.0f, 162.0f, 174.0f, 84.0f);
+            g.setColour(juce::Colour(0xff0b0e0a));
+            g.fillRoundedRectangle(wb, 4.0f);
+            g.setColour(col.withAlpha(0.28f));
+            g.drawHorizontalLine(static_cast<int>(wb.getCentreY()), wb.getX() + 6.0f, wb.getRight() - 6.0f);
+            g.drawRoundedRectangle(wb, 4.0f, 1.0f);
+
+            juce::Path p;
+            const auto inner = wb.reduced(10.0f, 12.0f);
+            const int steps = 80;
+            const float shLevels[8] = { 0.7f, -0.5f, 0.3f, 0.9f, -0.8f, 0.1f, -0.2f, 0.6f };
+            for (int i = 0; i <= steps; ++i) {
+                const float t = static_cast<float>(i) / steps;
+                const float ph = std::fmod(t * 2.0f, 1.0f);
+                float v = 0.0f;
+                switch (shape) {
+                    case 0: v = shLevels[std::min(7, static_cast<int>(t * 8.0f))]; break;
+                    case 1: v = (ph < 0.25f) ? (4.0f * ph) : ((ph < 0.75f) ? (2.0f - 4.0f * ph) : (4.0f * ph - 4.0f)); break;
+                    case 2: v = std::sin(6.2831853f * ph); break;
+                    case 3: v = 2.0f * ph - 1.0f; break;
+                    case 4: v = (ph < 0.5f) ? 1.0f : -1.0f; break;
+                    default: v = std::sin(6.2831853f * ph); break;
+                }
+                const float px = inner.getX() + t * inner.getWidth();
+                const float py = inner.getCentreY() - v * (inner.getHeight() * 0.44f);
+                if (i == 0) p.startNewSubPath(px, py);
+                else p.lineTo(px, py);
+            }
+            g.setColour(col.withAlpha(0.26f));
+            g.strokePath(p, juce::PathStrokeType(4.0f));
+            g.setColour(col);
+            g.strokePath(p, juce::PathStrokeType(1.8f));
+
+            g.setColour(juce::Colour(0xffd4d9df));
+            g.setFont(juce::FontOptions(10.0f, juce::Font::bold));
+            const char* lbls[] = { "RATE (Hz)", "DELAY (s)", "VARIATION", "AMOUNT" };
+            for (int i = 0; i < 4; ++i)
+                g.drawText(lbls[i], static_cast<int>(x + 28 + i * 98), 286, 84, 14, juce::Justification::centred);
+
+            g.setColour(juce::Colour(0xff8c939c));
+            g.setFont(juce::FontOptions(9.5f));
+            g.drawText("Patch LFOs to Morph, Pitch, Mix, or Amp via PATCHCORDS tab.",
+                       static_cast<int>(x + 28), 414, 366, 18, juce::Justification::centredLeft);
+        };
+
+        const int s1 = static_cast<int>(processor.getAPVTS().getRawParameterValue("lfo1Shape")->load());
+        const int s2 = static_cast<int>(processor.getAPVTS().getRawParameterValue("lfo2Shape")->load());
+        drawLFOCard(20.0f,  "LFO 1   //   5-WAVEFORM ENGINE", s1, juce::Colour(0xff76f51b));
+        drawLFOCard(458.0f, "LFO 2   //   5-WAVEFORM ENGINE", s2, juce::Colour(0xff5cc9f5));
+        drawPanel(20.0f, 466.0f, 860.0f, 90.0f);
+        g.setColour(juce::Colour(0xffcfd4da));
+        g.setFont(juce::FontOptions(11.0f));
+        g.drawText("HARDWARE SPEC:   Rate 0.052 - 25 Hz   |   Delay 0 - 13 s (smooth fade-in)   |   Variation 0 - 127 (per-note organic drift)   |   Amount -128..+127",
+                   38, 498, 824, 24, juce::Justification::centred);
     }
 
     g.setColour(juce::Colour(0xff8c939c));

@@ -69,7 +69,7 @@ private:
     FaceplateContent content;
     LiveScopes liveScopes;
 
-    int activeTab = 0; // 0 = LAYERS, 1 = PATCHCORDS, 2 = FUNC GENS, 3 = SCOPES, 4 = FX A/B, 5 = PRESETS
+    int activeTab = 0; // 0 = LAYERS, 1 = PATCHCORDS, 2 = FUNC GENS, 3 = SCOPES, 4 = FX A/B, 5 = PRESETS, 6 = LFOs
     int activeFG = 0;  // 0 = FG1, 1 = FG2
 
     juce::TextButton tabLayersBtn { "LAYERS" };
@@ -78,6 +78,7 @@ private:
     juce::TextButton tabScopesBtn { "SCOPES" };
     juce::TextButton tabFXBtn      { "FX A/B" };
     juce::TextButton tabPresetsBtn { "PRESETS" };
+    juce::TextButton tabLFOsBtn    { "LFOs" };
 
     juce::TextButton fg1Btn { "FG 1" };
     juce::TextButton fg2Btn { "FG 2" };
@@ -92,6 +93,11 @@ private:
     juce::Slider fxAMix, fxAParam, fxAFb;
     juce::Slider fxBMix, fxBParam, fxBFb;
     juce::Slider fxBtoA;
+
+    // v0.7.0 5-Waveform LFO Engine widgets
+    juce::ComboBox lfo1ShapeBox, lfo2ShapeBox;
+    juce::Slider lfo1RateEdit, lfo1Delay, lfo1Var, lfo1Amt;
+    juce::Slider lfo2RateEdit, lfo2Delay, lfo2Var, lfo2Amt;
 
     void loadSelectedPreset();
     void saveCurrentPreset();

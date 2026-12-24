@@ -156,6 +156,24 @@ juce::AudioProcessorValueTreeState::ParameterLayout UltraProteusAudioProcessor::
         p.push_back(std::make_unique<juce::AudioParameterInt>("fxBtoA", "FX B->A Routing", 0, 101, 50));
     }
 
+
+    // v0.7.0 5-Waveform LFO Engine params (keeps existing lfo1Rate / lfo2Rate compatible)
+    {
+        juce::StringArray lfoShapes;
+        for (int i = 0; i < up94::LFO::kNumShapes; ++i)
+            lfoShapes.add(up94::LFO::shapeName(i));
+
+        p.push_back(std::make_unique<juce::AudioParameterChoice>("lfo1Shape", "LFO 1 Shape", lfoShapes, 2));
+        p.push_back(std::make_unique<juce::AudioParameterFloat>("lfo1Delay",  "LFO 1 Delay (s)", 0.0f, 13.0f, 0.0f));
+        p.push_back(std::make_unique<juce::AudioParameterInt>("lfo1Var",      "LFO 1 Variation", 0, 127, 0));
+        p.push_back(std::make_unique<juce::AudioParameterInt>("lfo1Amt",      "LFO 1 Amount", -128, 127, 127));
+
+        p.push_back(std::make_unique<juce::AudioParameterChoice>("lfo2Shape", "LFO 2 Shape", lfoShapes, 2));
+        p.push_back(std::make_unique<juce::AudioParameterFloat>("lfo2Delay",  "LFO 2 Delay (s)", 0.0f, 13.0f, 0.0f));
+        p.push_back(std::make_unique<juce::AudioParameterInt>("lfo2Var",      "LFO 2 Variation", 0, 127, 0));
+        p.push_back(std::make_unique<juce::AudioParameterInt>("lfo2Amt",      "LFO 2 Amount", -128, 127, 127));
+    }
+
     return { p.begin(), p.end() };
 }
 
@@ -253,6 +271,8 @@ void UltraProteusAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer, 
     vp.drive      = loadF("drive");
     vp.lfo1RateHz = loadF("lfo1Rate");
     vp.lfo2RateHz = loadF("lfo2Rate");
+    vp.lfo1 = { static_cast<int>(loadF("lfo1Shape")), vp.lfo1RateHz, loadF("lfo1Delay"), loadF("lfo1Var"), loadF("lfo1Amt") };
+    vp.lfo2 = { static_cast<int>(loadF("lfo2Shape")), vp.lfo2RateHz, loadF("lfo2Delay"), loadF("lfo2Var"), loadF("lfo2Amt") };
     vp.masterGain = loadF("gain");
     vp.modMatrix  = &modMatrix;
     vp.fg1Segs    = fg1Segs;
