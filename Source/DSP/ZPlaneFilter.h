@@ -77,6 +77,16 @@ public:
     // Process one mono sample through all 7 cascaded biquads + safety soft clip
     float processSample(float input) noexcept;
 
+    // Exact 14-pole magnitude response (dB) for animated UI visualization.
+    static float computeMagnitudeDB(const ZPlaneCube* cube,
+                                    float freqNorm,
+                                    float morphNorm,
+                                    float transform2Norm,
+                                    bool reverse,
+                                    float testFreqHz,
+                                    double sampleRate,
+                                    float filterLevelNorm = 1.0f) noexcept;
+
 private:
     struct BiquadCoeffs {
         float b0 = 1.0f, b1 = 0.0f, b2 = 0.0f;
@@ -89,6 +99,9 @@ private:
 
     void updateCoeffsIfNeeded() noexcept;
     static BiquadPoleZero lerpSection(const BiquadPoleZero& a, const BiquadPoleZero& b, float t) noexcept;
+    static BiquadPoleZero evalSection(const ZPlaneCube& cube, int sectionIdx,
+                                      float fEff, float mEff, float t2Eff) noexcept;
+    static BiquadCoeffs poleZeroToCoeffsStatic(const BiquadPoleZero& pz, double sampleRate) noexcept;
     BiquadCoeffs poleZeroToCoeffs(const BiquadPoleZero& pz) const noexcept;
 
     double sr = 44100.0;

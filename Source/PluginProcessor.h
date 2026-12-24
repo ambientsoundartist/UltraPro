@@ -5,7 +5,25 @@
 #include "DSP/Voice.h"
 #include "DSP/ZPlaneCubeLibrary.h"
 #include <array>
+#include <atomic>
 #include <vector>
+
+struct ScopeTelemetry {
+    static constexpr int kRingSize = 512;
+
+    std::array<std::atomic<float>, kRingSize> ring{};
+    std::atomic<int> writePos { 0 };
+
+    std::atomic<int> activeVoices { 0 };
+    std::atomic<float> priMorph { 0.2f };
+    std::atomic<float> secMorph { 0.35f };
+    std::atomic<float> priEnv { 0.0f };
+    std::atomic<float> secEnv { 0.0f };
+    std::atomic<float> auxEnv { 0.0f };
+    std::atomic<float> fg1 { 0.0f };
+    std::atomic<float> fg2 { 0.0f };
+    std::atomic<double> sampleRate { 44100.0 };
+};
 
 class UltraProteusAudioProcessor : public juce::AudioProcessor {
 public:
@@ -39,6 +57,7 @@ public:
 
     juce::AudioProcessorValueTreeState& getAPVTS() noexcept { return apvts; }
     const up94::ZPlaneCubeLibrary& getCubeLibrary() const noexcept { return cubeLibrary; }
+    const ScopeTelemetry& getScopeTelemetry() const noexcept { return telemetry; }
 
     void loadPrimarySample(const juce::File& wavFile);
     void loadSecondarySample(const juce::File& wavFile);
@@ -63,6 +82,7 @@ private:
     std::array<up94::Voice, kMaxVoices> voices{};
     int nextVoiceIndex = 0;
     up94::GlobalMidiState midiState{};
+    ScopeTelemetry telemetry{};
 
     std::vector<float> primarySampleData;
     std::vector<float> secondarySampleData;

@@ -1,7 +1,7 @@
 #include "PluginEditor.h"
 
 UltraProteusAudioProcessorEditor::UltraProteusAudioProcessorEditor(UltraProteusAudioProcessor& p)
-    : AudioProcessorEditor(&p), processor(p), content(*this) {
+    : AudioProcessorEditor(&p), processor(p), content(*this), liveScopes(p) {
     setLookAndFeel(&ultraLookAndFeel);
     content.setLookAndFeel(&ultraLookAndFeel);
     content.setSize(kBaseWidth, kBaseHeight);
@@ -25,9 +25,12 @@ UltraProteusAudioProcessorEditor::UltraProteusAudioProcessorEditor(UltraProteusA
     content.addAndMakeVisible(tabLayersBtn);
     content.addAndMakeVisible(tabCordsBtn);
     content.addAndMakeVisible(tabFGBtn);
+    content.addAndMakeVisible(tabScopesBtn);
+    content.addChildComponent(liveScopes);
     tabLayersBtn.onClick = [this] { activeTab = 0; updateTabVisibility(); content.repaint(); };
     tabCordsBtn.onClick  = [this] { activeTab = 1; updateTabVisibility(); content.repaint(); };
     tabFGBtn.onClick     = [this] { activeTab = 2; updateTabVisibility(); content.repaint(); };
+    tabScopesBtn.onClick = [this] { activeTab = 3; updateTabVisibility(); content.repaint(); };
 
     content.addChildComponent(fg1Btn);
     content.addChildComponent(fg2Btn);
@@ -51,9 +54,11 @@ UltraProteusAudioProcessorEditor::UltraProteusAudioProcessorEditor(UltraProteusA
     updateTabVisibility();
 
     // Lay out all child widgets at fixed base coordinates inside `content`
-    tabLayersBtn.setBounds(28, 70, 86, 22);
-    tabCordsBtn.setBounds(120, 70, 108, 22);
-    tabFGBtn.setBounds(234, 70, 100, 22);
+    tabLayersBtn.setBounds(28, 70, 82, 22);
+    tabCordsBtn.setBounds(115, 70, 102, 22);
+    tabFGBtn.setBounds(222, 70, 94, 22);
+    tabScopesBtn.setBounds(321, 70, 76, 22);
+    liveScopes.setBounds(20, 110, 860, 446);
 
     fg1Btn.setBounds(30, 120, 68, 26);
     fg2Btn.setBounds(104, 120, 68, 26);
@@ -98,8 +103,14 @@ UltraProteusAudioProcessorEditor::UltraProteusAudioProcessorEditor(UltraProteusA
 }
 
 UltraProteusAudioProcessorEditor::~UltraProteusAudioProcessorEditor() {
+    stopTimer();
     content.setLookAndFeel(nullptr);
     setLookAndFeel(nullptr);
+}
+
+void UltraProteusAudioProcessorEditor::timerCallback() {
+    if (activeTab == 3)
+        liveScopes.repaint();
 }
 
 void UltraProteusAudioProcessorEditor::setupLayer(LayerWidgets& lw, const juce::String& prefix, bool isPrimary) {
@@ -251,6 +262,10 @@ void UltraProteusAudioProcessorEditor::updateTabVisibility() {
     const bool showLayers = (activeTab == 0);
     const bool showCords  = (activeTab == 1);
     const bool showFG     = (activeTab == 2);
+    const bool showScopes = (activeTab == 3);
+    liveScopes.setVisible(showScopes);
+    if (showScopes) startTimerHz(30);
+    else            stopTimer();
 
     auto setLayerVis = [&](LayerWidgets& lw, bool v) {
         lw.cubeBox.setVisible(v); lw.revBtn.setVisible(v);
@@ -299,6 +314,7 @@ void UltraProteusAudioProcessorEditor::updateTabVisibility() {
     styleTab(tabLayersBtn, showLayers);
     styleTab(tabCordsBtn,  showCords);
     styleTab(tabFGBtn,     showFG);
+    styleTab(tabScopesBtn, showScopes);
     styleTab(fg1Btn, activeFG == 0);
     styleTab(fg2Btn, activeFG == 1);
 }
@@ -321,12 +337,12 @@ void UltraProteusAudioProcessorEditor::paintFaceplate(juce::Graphics& g) {
     g.drawText("Pro", 98, 20, 62, 32, juce::Justification::centredLeft);
     g.setColour(juce::Colour(0xff9aa1aa));
     g.setFont(juce::FontOptions(9.5f, juce::Font::bold));
-    g.drawText("Z-PLANE v0.5.2  //  OPEN SOURCE", 28, 50, 180, 12, juce::Justification::centredLeft);
+    g.drawText("Z-PLANE v0.5.3  //  OPEN SOURCE", 28, 50, 180, 12, juce::Justification::centredLeft);
 
     // 3. Authentic Recessed 16x2 Backlit Lime-Green LCD in Center of Header
     const int priIdx = static_cast<int>(processor.getAPVTS().getRawParameterValue("priCube")->load());
     const auto* priCube = processor.getCubeLibrary().getCube(priIdx);
-    const juce::String line1 = juce::String("C01 ") + (activeTab == 0 ? "DUAL LAYER  " : (activeTab == 1 ? "PATCHCORDS  " : (activeFG == 0 ? "FUNC GEN 1  " : "FUNC GEN 2  ")));
+    const juce::String line1 = juce::String("C01 ") + (activeTab == 0 ? "DUAL LAYER  " : (activeTab == 1 ? "PATCHCORDS  " : (activeTab == 2 ? (activeFG == 0 ? "FUNC GEN 1  " : "FUNC GEN 2  ") : "LIVE SCOPES ")));
     const juce::String line2 = (priCube != nullptr) ? juce::String(priCube->name) : "U01 Init";
     UltraProLookAndFeel::drawGreenLCD(g, juce::Rectangle<float>(214.0f, 15.0f, 266.0f, 52.0f), line1, line2);
 
@@ -415,7 +431,7 @@ void UltraProteusAudioProcessorEditor::paintFaceplate(juce::Graphics& g) {
         g.drawText("SOURCE", 472, 144, 120, 14, juce::Justification::centredLeft);
         g.drawText("DESTINATION", 598, 144, 120, 14, juce::Justification::centredLeft);
         g.drawText("AMOUNT (-128..+127)", 724, 144, 144, 14, juce::Justification::centredLeft);
-    } else {
+    } else if (activeTab == 2) {
         drawPanel(20.0f, 110.0f, 860.0f, 446.0f);
 
         g.setColour(juce::Colour(0xff76f51b));

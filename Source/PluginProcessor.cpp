@@ -168,6 +168,7 @@ void UltraProteusAudioProcessor::syncFGsFromAPVTS() {
 }
 
 void UltraProteusAudioProcessor::prepareToPlay(double sampleRate, int) {
+    telemetry.sampleRate.store(sampleRate > 0.0 ? sampleRate : 44100.0, std::memory_order_relaxed);
     for (auto& v : voices) {
         v.prepare(sampleRate);
     }
@@ -283,6 +284,7 @@ void UltraProteusAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer, 
     auto* left = buffer.getWritePointer(0);
     auto* right = buffer.getWritePointer(1);
     const int n = buffer.getNumSamples();
+    int wPos = telemetry.writePos.load(std::memory_order_relaxed);
     for (int i = 0; i < n; ++i) {
         float sum = 0.0f;
         for (auto& v : voices) {
@@ -290,6 +292,38 @@ void UltraProteusAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer, 
         }
         left[i] = sum;
         right[i] = sum;
+        telemetry.ring[wPos].store(sum, std::memory_order_relaxed);
+        wPos = (wPos + 1) & (ScopeTelemetry::kRingSize - 1);
+    }
+    telemetry.writePos.store(wPos, std::memory_order_release);
+
+    // Publish live voice telemetry for animated scopes & dual filter display
+    int activeCount = 0;
+    const up94::Voice* lead = nullptr;
+    for (const auto& v : voices) {
+        if (v.isActive()) {
+            ++activeCount;
+            if (lead == nullptr || v.getLastPriEnv() + v.getLastSecEnv() > lead->getLastPriEnv() + lead->getLastSecEnv())
+                lead = &v;
+        }
+    }
+    telemetry.activeVoices.store(activeCount, std::memory_order_relaxed);
+    if (lead != nullptr) {
+        telemetry.priMorph.store(lead->getLastPriMorph(), std::memory_order_relaxed);
+        telemetry.secMorph.store(lead->getLastSecMorph(), std::memory_order_relaxed);
+        telemetry.priEnv.store(lead->getLastPriEnv(), std::memory_order_relaxed);
+        telemetry.secEnv.store(lead->getLastSecEnv(), std::memory_order_relaxed);
+        telemetry.auxEnv.store(lead->getLastAuxEnv(), std::memory_order_relaxed);
+        telemetry.fg1.store(lead->getLastFg1(), std::memory_order_relaxed);
+        telemetry.fg2.store(lead->getLastFg2(), std::memory_order_relaxed);
+    } else {
+        telemetry.priMorph.store(vp.primary.morph, std::memory_order_relaxed);
+        telemetry.secMorph.store(vp.secondary.morph, std::memory_order_relaxed);
+        telemetry.priEnv.store(0.0f, std::memory_order_relaxed);
+        telemetry.secEnv.store(0.0f, std::memory_order_relaxed);
+        telemetry.auxEnv.store(0.0f, std::memory_order_relaxed);
+        telemetry.fg1.store(0.0f, std::memory_order_relaxed);
+        telemetry.fg2.store(0.0f, std::memory_order_relaxed);
     }
 }
 

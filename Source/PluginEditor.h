@@ -3,10 +3,12 @@
 #include <juce_audio_processors/juce_audio_processors.h>
 #include "PluginProcessor.h"
 #include "UltraProLookAndFeel.h"
+#include "LiveScopes.h"
 #include <array>
 #include <vector>
 
-class UltraProteusAudioProcessorEditor : public juce::AudioProcessorEditor {
+class UltraProteusAudioProcessorEditor : public juce::AudioProcessorEditor,
+                                         private juce::Timer {
 public:
     explicit UltraProteusAudioProcessorEditor(UltraProteusAudioProcessor&);
     ~UltraProteusAudioProcessorEditor() override;
@@ -53,6 +55,7 @@ private:
         UltraProteusAudioProcessorEditor& owner;
     };
 
+    void timerCallback() override;
     void paintFaceplate(juce::Graphics& g);
     void setupLayer(LayerWidgets& lw, const juce::String& prefix, bool isPrimary);
     void setupCordMatrix();
@@ -64,13 +67,15 @@ private:
     UltraProteusAudioProcessor& processor;
     UltraProLookAndFeel ultraLookAndFeel;
     FaceplateContent content;
+    LiveScopes liveScopes;
 
-    int activeTab = 0; // 0 = LAYERS, 1 = PATCHCORDS, 2 = FUNC GENS
+    int activeTab = 0; // 0 = LAYERS, 1 = PATCHCORDS, 2 = FUNC GENS, 3 = SCOPES
     int activeFG = 0;  // 0 = FG1, 1 = FG2
 
     juce::TextButton tabLayersBtn { "LAYERS" };
     juce::TextButton tabCordsBtn  { "PATCHCORDS" };
     juce::TextButton tabFGBtn     { "FUNC GENS" };
+    juce::TextButton tabScopesBtn { "SCOPES" };
 
     juce::TextButton fg1Btn { "FG 1" };
     juce::TextButton fg2Btn { "FG 2" };

@@ -131,6 +131,9 @@ public:
             vp.secondary.filterReverse);
         secFilter.setMorphRealtime(vp.secondary.morph);
 
+        lastPriMorph = vp.primary.morph;
+        lastSecMorph = vp.secondary.morph;
+
         EnvelopeParams priE = vp.primary.ampEnv;
         priE.attack  = std::clamp(priE.attack  + sumN(NoteOnDest::PriAttack)  * 99.0f, 0.0f, 99.0f);
         priE.decay   = std::clamp(priE.decay   + sumN(NoteOnDest::PriDecay)   * 99.0f, 0.0f, 99.0f);
@@ -164,6 +167,14 @@ public:
     bool isActive() const noexcept { return active; }
     int getNote() const noexcept { return note; }
 
+    float getLastPriMorph() const noexcept { return lastPriMorph; }
+    float getLastSecMorph() const noexcept { return lastSecMorph; }
+    float getLastPriEnv()   const noexcept { return lastPriEnv; }
+    float getLastSecEnv()   const noexcept { return lastSecEnv; }
+    float getLastAuxEnv()   const noexcept { return lastAuxEnv; }
+    float getLastFg1()      const noexcept { return lastFg1; }
+    float getLastFg2()      const noexcept { return lastFg2; }
+
     float processSample(const VoiceParams& vp, const GlobalMidiState& midi) noexcept {
         if (!active) return 0.0f;
 
@@ -171,8 +182,15 @@ public:
         const float env2 = secEnv.processSample();
         const float aux  = auxEnv.processSample();
 
+        lastPriEnv = env1;
+        lastSecEnv = env2;
+        lastAuxEnv = aux;
+
         if (!priEnv.isActive() && !secEnv.isActive()) {
             active = false;
+            lastPriEnv = 0.0f;
+            lastSecEnv = 0.0f;
+            lastAuxEnv = 0.0f;
             return 0.0f;
         }
 
@@ -182,6 +200,8 @@ public:
         ModSourcesState preLfo;
         preLfo.fg1 = fg1.processSample(fgIn);
         preLfo.fg2 = fg2.processSample(fgIn);
+        lastFg1 = preLfo.fg1;
+        lastFg2 = preLfo.fg2;
         preLfo.auxEnv = aux;
         preLfo.modWheel = midi.modWheel;
         preLfo.aftertouch = midi.aftertouch;
@@ -219,15 +239,20 @@ public:
         const float ampMod = std::clamp(1.0f + sumR(RealtimeDest::AmpVolume), 0.0f, 2.0f);
 
         // Update filter coordinates BEFORE processing sample (zero 1-sample lag)
+        const float priMorphEff = std::clamp(vp.primary.morph + priMorphMod, 0.0f, 1.0f);
+        const float secMorphEff = std::clamp(vp.secondary.morph + secMorphMod, 0.0f, 1.0f);
+        lastPriMorph = priMorphEff;
+        lastSecMorph = secMorphEff;
+
         priFilter.setCube(vp.primary.cube);
         priFilter.setDrive(vp.drive);
-        priFilter.setMorphRealtime(vp.primary.morph + priMorphMod);
+        priFilter.setMorphRealtime(priMorphEff);
         const float out1 = priFilter.processSample(
             priTone.processSample(priOsc.processSample(priPitch))) * env1;
 
         secFilter.setCube(vp.secondary.cube);
         secFilter.setDrive(vp.drive);
-        secFilter.setMorphRealtime(vp.secondary.morph + secMorphMod);
+        secFilter.setMorphRealtime(secMorphEff);
         const float out2 = secFilter.processSample(
             secTone.processSample(secOsc.processSample(secPitch))) * env2;
 
@@ -244,6 +269,14 @@ private:
     double lfo2Phase = 0.0;
     float lastLfo1 = 0.0f;
     float lastLfo2 = 0.0f;
+
+    float lastPriMorph = 0.2f;
+    float lastSecMorph = 0.35f;
+    float lastPriEnv = 0.0f;
+    float lastSecEnv = 0.0f;
+    float lastAuxEnv = 0.0f;
+    float lastFg1 = 0.0f;
+    float lastFg2 = 0.0f;
 
     float latchedPriPitch = 0.0f;
     float latchedSecPitch = 0.0f;
