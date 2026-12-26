@@ -43,6 +43,7 @@ struct ZPlaneCube {
     CubeTopology topology = CubeTopology::EightFrameCube;
     std::array<ZPlaneFrame, 8> corners{};
     float outputTrim = 1.0f;
+    float distortionDrive = 0.0f;
 };
 
 class ZPlaneFilter {

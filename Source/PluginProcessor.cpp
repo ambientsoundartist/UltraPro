@@ -20,7 +20,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout UltraProteusAudioProcessor::
     p.push_back(std::make_unique<juce::AudioParameterFloat>("gain", "Master Gain", 0.0f, 1.0f, 0.35f));
 
     // Primary Layer
-    p.push_back(std::make_unique<juce::AudioParameterInt>("priCube", "Pri Cube", 0, 11, 1));
+    p.push_back(std::make_unique<juce::AudioParameterInt>("priCube", "Pri Cube", 0, 288, 22));
     p.push_back(std::make_unique<juce::AudioParameterFloat>("priTone", "Pri Tone*", 0.0f, 1.0f, 1.0f));
     p.push_back(std::make_unique<juce::AudioParameterFloat>("priFreq", "Pri Freq*", 0.0f, 1.0f, 0.45f));
     p.push_back(std::make_unique<juce::AudioParameterFloat>("priMorph", "Pri Morph", 0.0f, 1.0f, 0.20f));
@@ -34,7 +34,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout UltraProteusAudioProcessor::
     p.push_back(std::make_unique<juce::AudioParameterFloat>("priR", "Pri Release", 0.0f, 99.0f, 28.0f));
 
     // Secondary Layer
-    p.push_back(std::make_unique<juce::AudioParameterInt>("secCube", "Sec Cube", 0, 11, 0));
+    p.push_back(std::make_unique<juce::AudioParameterInt>("secCube", "Sec Cube", 0, 288, 48));
     p.push_back(std::make_unique<juce::AudioParameterFloat>("secTone", "Sec Tone*", 0.0f, 1.0f, 0.85f));
     p.push_back(std::make_unique<juce::AudioParameterFloat>("secFreq", "Sec Freq*", 0.0f, 1.0f, 0.55f));
     p.push_back(std::make_unique<juce::AudioParameterFloat>("secMorph", "Sec Morph", 0.0f, 1.0f, 0.35f));

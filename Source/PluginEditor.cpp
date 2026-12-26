@@ -149,7 +149,7 @@ UltraProteusAudioProcessorEditor::UltraProteusAudioProcessorEditor(UltraProteusA
     makeLFOKnob(lfo2Var,      "lfo2Var");
     makeLFOKnob(lfo2Amt,      "lfo2Amt");
 
-    // Setup v0.8.0 Per-Layer Sample Controls
+    // Setup v0.9.0 Per-Layer Sample Controls
     auto setupSmp = [this, &apvts](SampleCtrlWidgets& sw, const juce::String& pfx) {
         auto mk = [this, &apvts](juce::Slider& s, const juce::String& id) {
             s.setSliderStyle(juce::Slider::RotaryHorizontalVerticalDrag);
@@ -537,7 +537,7 @@ void UltraProteusAudioProcessorEditor::paintFaceplate(juce::Graphics& g) {
     g.drawText("Pro", 98, 20, 62, 32, juce::Justification::centredLeft);
     g.setColour(juce::Colour(0xff9aa1aa));
     g.setFont(juce::FontOptions(9.5f, juce::Font::bold));
-    g.drawText("Z-PLANE v0.8.0  //  OPEN SOURCE", 28, 50, 180, 12, juce::Justification::centredLeft);
+    g.drawText("Z-PLANE v0.9.0  //  OPEN SOURCE", 28, 50, 180, 12, juce::Justification::centredLeft);
 
     // 3. Authentic Recessed 16x2 Backlit Lime-Green LCD in Center of Header
     const int priIdx = static_cast<int>(processor.getAPVTS().getRawParameterValue("priCube")->load());
@@ -834,7 +834,7 @@ void UltraProteusAudioProcessorEditor::layoutLayer(LayerWidgets& lw, int yTop) {
     lw.loadBtn.setBounds(182, yTop + 6, 140, 24);
     lw.clearBtn.setBounds(326, yTop + 6, 26, 24);
     lw.fileLabel.setBounds(358, yTop + 6, 250, 24);
-    lw.cubeBox.setBounds(622, yTop + 6, 174, 24);
+    lw.cubeBox.setBounds(598, yTop + 6, 198, 24);
     lw.revBtn.setBounds(804, yTop + 6, 62, 24);
 
     lw.tone.setBounds(30, yTop + 72, 72, 72);

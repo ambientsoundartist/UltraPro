@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.22)
-project(UltraProteusVST3 VERSION 0.8.0 LANGUAGES C CXX)
+project(UltraProteusVST3 VERSION 0.9.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -41,6 +41,7 @@ target_sources(UltraProteusVST3
         Source/DSP/ZPlaneFilter.h
         Source/DSP/ZPlaneFilter.cpp
         Source/DSP/ZPlaneCubeLibrary.h
+        Source/DSP/ZPlaneFilterCatalog288.cpp
         Source/DSP/Envelopes.h
         Source/DSP/ModMatrix.h
         Source/DSP/SampleOscillator.h

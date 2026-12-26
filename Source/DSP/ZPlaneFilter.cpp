@@ -166,7 +166,10 @@ float ZPlaneFilter::processSample(float input) noexcept {
         x = y;
     }
 
-    return std::tanh(x * currentCube->outputTrim * topoTrim * filterLevel);
+    float out = x * currentCube->outputTrim * topoTrim * filterLevel;
+    if (currentCube->distortionDrive > 0.0f)
+        out = std::tanh(out * currentCube->distortionDrive) * 0.92f;
+    return std::tanh(out);
 }
 
 float ZPlaneFilter::computeMagnitudeDB(const ZPlaneCube* cube,
