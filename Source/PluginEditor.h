@@ -73,7 +73,7 @@ private:
     int activeFG = 0;  // 0 = FG1, 1 = FG2
 
     juce::TextButton tabLayersBtn { "LAYERS" };
-    juce::TextButton tabCordsBtn  { "PATCHCORDS" };
+    juce::TextButton tabCordsBtn  { "MATRIX" };
     juce::TextButton tabFGBtn     { "FUNC GENS" };
     juce::TextButton tabScopesBtn { "SCOPES" };
     juce::TextButton tabFXBtn      { "FX A/B" };

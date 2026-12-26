@@ -149,7 +149,7 @@ UltraProteusAudioProcessorEditor::UltraProteusAudioProcessorEditor(UltraProteusA
     makeLFOKnob(lfo2Var,      "lfo2Var");
     makeLFOKnob(lfo2Amt,      "lfo2Amt");
 
-    // Setup v0.9.3 Per-Layer Sample Controls
+    // Setup v0.9.4 Per-Layer Sample Controls
     auto setupSmp = [this, &apvts](SampleCtrlWidgets& sw, const juce::String& pfx) {
         auto mk = [this, &apvts](juce::Slider& s, const juce::String& id) {
             s.setSliderStyle(juce::Slider::RotaryHorizontalVerticalDrag);
@@ -170,17 +170,21 @@ UltraProteusAudioProcessorEditor::UltraProteusAudioProcessorEditor(UltraProteusA
     updateTabVisibility();
 
     // Lay out all child widgets at fixed base coordinates inside `content`
-    tabLayersBtn.setBounds(28, 70, 52, 22);
-    tabCordsBtn.setBounds(84, 70, 52, 22);
-    tabFGBtn.setBounds(140, 70, 38, 22);
-    tabScopesBtn.setBounds(182, 70, 54, 22);
-    tabFXBtn.setBounds(240, 70, 34, 22);
-    tabLFOsBtn.setBounds(278, 70, 40, 22);
-    tabSamplesBtn.setBounds(322, 70, 42, 22);
-    tabPresetsBtn.setBounds(368, 70, 64, 22);
-    tabCordsBtn.setButtonText("CORDS");
+    tabLayersBtn.setBounds(28, 70, 56, 22);
+    tabLFOsBtn.setBounds(88, 70, 44, 22);
+    tabFGBtn.setBounds(136, 70, 40, 22);
+    tabSamplesBtn.setBounds(180, 70, 66, 22);
+    tabCordsBtn.setBounds(250, 70, 58, 22);
+    tabFXBtn.setBounds(312, 70, 36, 22);
+    tabScopesBtn.setBounds(352, 70, 58, 22);
+    tabPresetsBtn.setBounds(414, 70, 62, 22);
+    tabLFOsBtn.setButtonText("LFOs");
     tabFGBtn.setButtonText("FGs");
+    tabSamplesBtn.setButtonText("SAMPLES");
+    tabCordsBtn.setButtonText("MATRIX");
     tabFXBtn.setButtonText("FX");
+    tabScopesBtn.setButtonText("SCOPES");
+    tabPresetsBtn.setButtonText("PRESETS");
 
     // SMP tab layout (Primary top card, Secondary bottom card)
     auto laySmp = [](SampleCtrlWidgets& sw, int yTop) {
@@ -537,12 +541,12 @@ void UltraProteusAudioProcessorEditor::paintFaceplate(juce::Graphics& g) {
     g.drawText("Pro", 98, 20, 62, 32, juce::Justification::centredLeft);
     g.setColour(juce::Colour(0xff9aa1aa));
     g.setFont(juce::FontOptions(9.5f, juce::Font::bold));
-    g.drawText("Z-PLANE v0.9.3  //  OPEN SOURCE", 28, 50, 180, 12, juce::Justification::centredLeft);
+    g.drawText("Z-PLANE v0.9.4  //  OPEN SOURCE", 28, 50, 180, 12, juce::Justification::centredLeft);
 
     // 3. Authentic Recessed 16x2 Backlit Lime-Green LCD in Center of Header
     const int priIdx = static_cast<int>(processor.getAPVTS().getRawParameterValue("priCube")->load());
     const auto* priCube = processor.getCubeLibrary().getCube(priIdx);
-    const juce::String line1 = juce::String("C01 ") + (activeTab == 0 ? "DUAL LAYER  " : (activeTab == 1 ? "PATCHCORDS  " : (activeTab == 2 ? (activeFG == 0 ? "FUNC GEN 1  " : "FUNC GEN 2  ") : (activeTab == 3 ? "LIVE SCOPES " : (activeTab == 4 ? "DUAL FX A/B " : (activeTab == 5 ? "PRESETS     " : (activeTab == 6 ? "LFO ENGINE  " : "SAMPLE CTRL ")))))));
+    const juce::String line1 = juce::String("C01 ") + (activeTab == 0 ? "DUAL LAYER  " : (activeTab == 1 ? "MOD-MATRIX  " : (activeTab == 2 ? (activeFG == 0 ? "FUNC GEN 1  " : "FUNC GEN 2  ") : (activeTab == 3 ? "LIVE SCOPES " : (activeTab == 4 ? "DUAL FX A/B " : (activeTab == 5 ? "PRESETS     " : (activeTab == 6 ? "LFO ENGINE  " : "SAMPLE CTRL ")))))));
     const juce::String activePName = processor.getPresetManager().getCurrentPresetName();
     const juce::String line2 = activePName.isNotEmpty()
         ? activePName
@@ -608,7 +612,7 @@ void UltraProteusAudioProcessorEditor::paintFaceplate(juce::Graphics& g) {
         g.fillRect(30, 451, 4, 15);
         g.setColour(juce::Colour(0xffeef1f4));
         g.setFont(juce::FontOptions(12.0f, juce::Font::bold));
-        g.drawText("AUX DAHDSR  (PATCH VIA PATCHCORDS TAB)", 40, 448, 420, 20, juce::Justification::centredLeft);
+        g.drawText("AUX DAHDSR  (ASSIGN VIA MODULATION MATRIX)", 40, 448, 420, 20, juce::Justification::centredLeft);
 
         const char* aLabels[] = { "DELAY", "ATK", "HOLD", "DEC", "SUS", "REL", "AMT" };
         g.setColour(juce::Colour(0xffd4d9df));
@@ -621,10 +625,10 @@ void UltraProteusAudioProcessorEditor::paintFaceplate(juce::Graphics& g) {
 
         g.setColour(juce::Colour(0xff7ec8e3));
         g.setFont(juce::FontOptions(12.5f, juce::Font::bold));
-        g.drawText("NOTE-ON PATCHCORDS (10)", 32, 120, 390, 20, juce::Justification::centredLeft);
+        g.drawText("NOTE-ON MOD-MATRIX (10)", 32, 120, 390, 20, juce::Justification::centredLeft);
 
         g.setColour(juce::Colour(0xff76f51b));
-        g.drawText("REALTIME PATCHCORDS (10)", 472, 120, 390, 20, juce::Justification::centredLeft);
+        g.drawText("REALTIME MOD-MATRIX (10)", 472, 120, 390, 20, juce::Justification::centredLeft);
 
         g.setColour(juce::Colour(0xff9aa1aa));
         g.setFont(juce::FontOptions(10.0f, juce::Font::bold));
@@ -776,7 +780,7 @@ void UltraProteusAudioProcessorEditor::paintFaceplate(juce::Graphics& g) {
 
             g.setColour(juce::Colour(0xff8c939c));
             g.setFont(juce::FontOptions(9.5f));
-            g.drawText("Patch LFOs to Morph, Pitch, Mix, or Amp via PATCHCORDS tab.",
+            g.drawText("Patch LFOs to Morph, Pitch, Mix, or Amp via MOD-MATRIX tab.",
                        static_cast<int>(x + 28), 414, 366, 18, juce::Justification::centredLeft);
         };
 
