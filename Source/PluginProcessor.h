@@ -24,6 +24,12 @@ struct ScopeTelemetry {
     std::atomic<float> auxEnv { 0.0f };
     std::atomic<float> fg1 { 0.0f };
     std::atomic<float> fg2 { 0.0f };
+    std::atomic<int> fg1Seg { 0 };
+    std::atomic<float> fg1Phase { 0.0f };
+    std::atomic<bool> fg1Active { false };
+    std::atomic<int> fg2Seg { 0 };
+    std::atomic<float> fg2Phase { 0.0f };
+    std::atomic<bool> fg2Active { false };
     std::atomic<double> sampleRate { 44100.0 };
 };
 

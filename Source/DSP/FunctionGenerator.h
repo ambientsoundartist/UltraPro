@@ -78,6 +78,8 @@ public:
 
     bool isActive() const noexcept { return active; }
     int getCurrentSegment() const noexcept { return currentSeg; }
+    float getSegmentPhase() const noexcept { return static_cast<float>(std::clamp(phase, 0.0, 1.0)); }
+    static float evaluateShapePreview(float t, int shapeIdx, int segIdx = 0) noexcept;
 
     static const char* levelTypeName(int idx) noexcept;
     static const char* shapeName(int idx) noexcept;

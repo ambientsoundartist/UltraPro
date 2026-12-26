@@ -305,4 +305,81 @@ float FunctionGenerator::processSample(const FGInputs& inputs) noexcept {
     return currentValue;
 }
 
+
+float FunctionGenerator::evaluateShapePreview(float t, int shapeIdx, int segIdx) noexcept {
+    t = std::clamp(t, 0.0f, 1.0f);
+    shapeIdx = std::clamp(shapeIdx, 0, 62);
+    auto hash01 = [](uint32_t x) noexcept {
+        x ^= x >> 16; x *= 0x7feb352du;
+        x ^= x >> 15; x *= 0x846ca68bu;
+        x ^= x >> 16;
+        return static_cast<float>(x & 0x00FFFFFFu) / static_cast<float>(0x01000000u);
+    };
+    if (shapeIdx == 0) return t;
+    if (shapeIdx <= 7) return std::pow(t, 1.0f + static_cast<float>(shapeIdx) * 0.65f);
+    if (shapeIdx <= 11) {
+        const float k = 1.0f + static_cast<float>(shapeIdx - 7) * 0.55f;
+        return 1.0f - std::pow(std::max(0.0f, 1.0f - t * t), 0.5f * k);
+    }
+    if (shapeIdx == 12) {
+        const float s1 = t * t * (3.0f - 2.0f * t);
+        return s1 * s1 * (3.0f - 2.0f * s1);
+    }
+    if (shapeIdx <= 15) {
+        const float split = 0.2f + static_cast<float>(shapeIdx - 13) * 0.12f;
+        return (t < split) ? (t / split) * 0.85f : 0.85f + ((t - split) / (1.0f - split)) * 0.15f;
+    }
+    if (shapeIdx <= 17) {
+        const float split = (shapeIdx == 16) ? 0.45f : 0.60f;
+        return (t < split) ? (t / split) * 0.72f : 0.72f + ((t - split) / (1.0f - split)) * 0.28f;
+    }
+    if (shapeIdx <= 19) {
+        const float split = (shapeIdx == 18) ? 0.60f : 0.75f;
+        return (t < split) ? (t / split) * 0.22f : 0.22f + ((t - split) / (1.0f - split)) * 0.78f;
+    }
+    if (shapeIdx <= 21) {
+        const float amp = (shapeIdx == 20) ? 0.18f : 0.32f;
+        return std::clamp(t + std::sin(kPi * t) * amp * (1.0f - 0.3f * t), -1.0f, 1.25f);
+    }
+    if (shapeIdx <= 25) {
+        const float k = 1.0f + static_cast<float>(25 - shapeIdx) * 0.55f;
+        const float u = 1.0f - t;
+        return std::pow(std::max(0.0f, 1.0f - u * u), 0.5f * k);
+    }
+    if (shapeIdx <= 27) return std::pow(t, (shapeIdx == 26) ? 0.55f : 0.38f);
+    if (shapeIdx == 28) return (t < 0.92f) ? 0.0f : 1.0f;
+    if (shapeIdx == 29) return (t > 0.02f) ? 1.0f : 0.0f;
+    if (shapeIdx <= 32) {
+        const float freq = 1.0f + static_cast<float>(shapeIdx - 30) * 0.5f;
+        return std::clamp(t + 0.22f * std::sin(kTwoPi * freq * t), 0.0f, 1.0f);
+    }
+    if (shapeIdx <= 35) {
+        const float cycles = static_cast<float>((shapeIdx - 32) * 3);
+        const float tri = 2.0f * std::abs(2.0f * (t * cycles - std::floor(t * cycles + 0.5f))) - 1.0f;
+        return std::clamp(t + tri * 0.35f * (1.0f - t * 0.25f), -0.5f, 1.25f);
+    }
+    if (shapeIdx <= 47) {
+        static const float kChaosAmt[12] = {
+            0.03f, 0.06f, 0.12f, 0.16f, 0.25f, 0.33f,
+            0.37f, 0.50f, 0.66f, 0.75f, 0.95f, 0.99f
+        };
+        const uint32_t step = static_cast<uint32_t>(t * 16.0f);
+        const float r = (hash01(step * 747796405u + static_cast<uint32_t>(segIdx * 131 + shapeIdx * 17)) * 2.0f - 1.0f) * kChaosAmt[shapeIdx - 36];
+        return std::clamp(t + r, -1.0f, 1.2f);
+    }
+    if (shapeIdx <= 49) {
+        const int steps = (shapeIdx == 48) ? 8 : 16;
+        const int st = static_cast<int>(t * static_cast<float>(steps));
+        const float q = static_cast<float>(st) / static_cast<float>(steps);
+        return std::clamp(q + ((st & 1) ? 0.10f : -0.10f), 0.0f, 1.0f);
+    }
+    if (shapeIdx <= 61) {
+        const int steps = 2 + (shapeIdx - 50) * 2;
+        const uint32_t st = static_cast<uint32_t>(t * static_cast<float>(steps));
+        return hash01(st * 2654435761u + static_cast<uint32_t>(segIdx * 97 + shapeIdx * 31));
+    }
+    // 62: Smooth random-ish preview arc
+    return 0.5f - 0.5f * std::cos(kPi * t);
+}
+
 } // namespace up94

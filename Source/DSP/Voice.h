@@ -185,6 +185,12 @@ public:
     float getLastAuxEnv()   const noexcept { return lastAuxEnv; }
     float getLastFg1()      const noexcept { return lastFg1; }
     float getLastFg2()      const noexcept { return lastFg2; }
+    int   getLastFg1Seg()   const noexcept { return fg1.getCurrentSegment(); }
+    float getLastFg1Phase() const noexcept { return fg1.getSegmentPhase(); }
+    bool  isFg1Active()     const noexcept { return fg1.isActive(); }
+    int   getLastFg2Seg()   const noexcept { return fg2.getCurrentSegment(); }
+    float getLastFg2Phase() const noexcept { return fg2.getSegmentPhase(); }
+    bool  isFg2Active()     const noexcept { return fg2.isActive(); }
 
     float processSample(const VoiceParams& vp, const GlobalMidiState& midi) noexcept {
         float L = 0.0f, R = 0.0f;
