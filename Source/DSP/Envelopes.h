@@ -108,6 +108,18 @@ public:
 
     bool isActive() const noexcept { return stage != Stage::Idle; }
     float getRawValue() const noexcept { return value; }
+    int getStageIndex() const noexcept { return static_cast<int>(stage); }
+    float getStageProgress() const noexcept {
+        switch (stage) {
+            case Stage::Delay:   return delaySec   > 1e-4f ? std::clamp(stageTimerSec / delaySec,   0.0f, 1.0f) : 1.0f;
+            case Stage::Attack:  return attackSec  > 1e-4f ? std::clamp(stageTimerSec / attackSec,  0.0f, 1.0f) : 1.0f;
+            case Stage::Hold:    return holdSec    > 1e-4f ? std::clamp(stageTimerSec / holdSec,    0.0f, 1.0f) : 1.0f;
+            case Stage::Decay:   return decaySec   > 1e-4f ? std::clamp(stageTimerSec / decaySec,   0.0f, 1.0f) : 1.0f;
+            case Stage::Sustain: return 0.5f;
+            case Stage::Release: return releaseSec > 1e-4f ? std::clamp(stageTimerSec / releaseSec, 0.0f, 1.0f) : 1.0f;
+            default:             return 0.0f;
+        }
+    }
 
     float processSample() noexcept {
         const float dt = 1.0f / static_cast<float>(sr);

@@ -105,27 +105,43 @@ private:
 
         constexpr int N = ScopeTelemetry::kRingSize;
         const int wp = tel.writePos.load(std::memory_order_acquire);
-        juce::Path wave;
+        std::array<float, N> samples{};
         float peak = 0.0f;
         for (int i = 0; i < N; ++i) {
-            const float s = tel.ring[(wp + i) & (N - 1)].load(std::memory_order_relaxed);
-            peak = std::max(peak, std::abs(s));
-            const float x = plot.getX() + (static_cast<float>(i) / (N - 1)) * plot.getWidth();
-            const float y = plot.getCentreY() - std::clamp(s, -1.0f, 1.0f) * (plot.getHeight() * 0.45f);
+            const float v = tel.ring[(wp + i) & (N - 1)].load(std::memory_order_relaxed);
+            samples[i] = v;
+            peak = std::max(peak, std::abs(v));
+        }
+
+        int trig = 0;
+        for (int i = 1; i < N / 3; ++i) {
+            if (samples[i - 1] <= 0.0f && samples[i] > 0.0f) {
+                trig = i;
+                break;
+            }
+        }
+        const int dispN = N - trig;
+        const float autoGain = (peak > 0.008f) ? std::clamp(0.84f / peak, 1.0f, 8.0f) : 1.0f;
+
+        juce::Path wave;
+        for (int i = 0; i < dispN; ++i) {
+            const float sm = std::clamp(samples[trig + i] * autoGain, -1.0f, 1.0f);
+            const float x = plot.getX() + (static_cast<float>(i) / std::max(1, dispN - 1)) * plot.getWidth();
+            const float y = plot.getCentreY() - sm * (plot.getHeight() * 0.45f);
             if (i == 0) wave.startNewSubPath(x, y);
             else wave.lineTo(x, y);
         }
 
-        g.setColour(green.withAlpha(0.24f));
-        g.strokePath(wave, juce::PathStrokeType(3.8f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+        g.setColour(green.withAlpha(0.28f));
+        g.strokePath(wave, juce::PathStrokeType(4.2f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
         g.setColour(green);
-        g.strokePath(wave, juce::PathStrokeType(1.6f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+        g.strokePath(wave, juce::PathStrokeType(1.75f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
 
         g.setColour(juce::Colour(0xff84a86e));
         g.setFont(juce::FontOptions(8.5f));
-        g.drawText("PK: " + juce::String(peak, 2),
+        g.drawText("PK: " + juce::String(peak, 2) + "   |   x" + juce::String(autoGain, 1),
                    static_cast<int>(plot.getX()), static_cast<int>(plot.getBottom() + 1.0f),
-                   76, 12, juce::Justification::centredLeft);
+                   130, 12, juce::Justification::centredLeft);
     }
 
     template <typename LoadFn>
@@ -143,7 +159,7 @@ private:
 
         auto drawEnvRow = [&](int rowIdx, const char* label, juce::Colour col,
                               float dly01, float a01, float h01, float d01, float s01, float r01,
-                              float liveLevel) {
+                              float liveLevel, int stageIdx, float stageProg) {
             const float y0 = area.getY() + rowIdx * envRowH;
             const juce::Rectangle<float> cr(area.getX(), y0, curveW, envRowH - 4.0f);
 
@@ -164,27 +180,66 @@ private:
             const float wR   = (0.04f + r01 * 0.22f) * span;
             const float wS   = std::max(8.0f, span - (wDly + wA + wH + wD + wR));
 
+            const float x0 = cr.getX() + padL;
+            const float x1 = x0 + wDly;
+            const float x2 = x1 + wA;
+            const float x3 = x2 + wH;
+            const float x4 = x3 + wD;
+            const float x5 = x4 + wS;
+            const float x6 = x5 + wR;
+
             const float baseY = cr.getBottom() - 2.0f;
             const float topY  = cr.getY() + 3.0f;
             const float susY  = baseY - std::clamp(s01, 0.0f, 1.0f) * (baseY - topY);
 
-            float x = cr.getX() + padL;
+            // Highlight active ADSR/DAHDSR stage column
+            if (stageIdx >= 1 && stageIdx <= 6) {
+                const float stL[6] = { x0, x1, x2, x3, x4, x5 };
+                const float stR[6] = { x1, x2, x3, x4, x5, x6 };
+                const float hlX = stL[stageIdx - 1];
+                const float hlW = std::max(2.0f, stR[stageIdx - 1] - hlX);
+                g.setColour(col.withAlpha(0.14f));
+                g.fillRect(hlX, topY, hlW, baseY - topY);
+            }
+
+            // Segment boundary dividers
+            g.setColour(col.withAlpha(0.22f));
+            for (float dx : { x1, x2, x3, x4, x5 }) {
+                if (dx > x0 + 1.0f && dx < x6 - 1.0f)
+                    g.drawVerticalLine(static_cast<int>(dx), topY, baseY);
+            }
+
             juce::Path p;
-            p.startNewSubPath(x, baseY);
-            x += wDly; p.lineTo(x, baseY);
-            x += wA;   p.lineTo(x, topY);
-            x += wH;   p.lineTo(x, topY);
-            x += wD;   p.lineTo(x, susY);
-            x += wS;   p.lineTo(x, susY);
-            x += wR;   p.lineTo(x, baseY);
+            p.startNewSubPath(x0, baseY);
+            p.lineTo(x1, baseY);
+            p.lineTo(x2, topY);
+            p.lineTo(x3, topY);
+            p.lineTo(x4, susY);
+            p.lineTo(x5, susY);
+            p.lineTo(x6, baseY);
 
             juce::Path fill = p;
-            fill.lineTo(cr.getX() + padL, baseY);
+            fill.lineTo(x0, baseY);
             fill.closeSubPath();
             g.setColour(col.withAlpha(0.14f));
             g.fillPath(fill);
             g.setColour(col.withAlpha(0.92f));
-            g.strokePath(p, juce::PathStrokeType(1.35f));
+            g.strokePath(p, juce::PathStrokeType(1.4f));
+
+            // Glowing phosphor playhead & dot on active stage
+            if (stageIdx >= 1 && stageIdx <= 6) {
+                const float pr = std::clamp(stageProg, 0.0f, 1.0f);
+                const float stL[6] = { x0, x1, x2, x3, x4, x5 };
+                const float stR[6] = { x1, x2, x3, x4, x5, x6 };
+                const float px = stL[stageIdx - 1] + pr * (stR[stageIdx - 1] - stL[stageIdx - 1]);
+                const float py = baseY - std::clamp(liveLevel, 0.0f, 1.0f) * (baseY - topY);
+                g.setColour(juce::Colours::white.withAlpha(0.42f));
+                g.drawVerticalLine(static_cast<int>(px), topY, baseY);
+                g.setColour(col.withAlpha(0.38f));
+                g.fillEllipse(px - 6.0f, py - 6.0f, 12.0f, 12.0f);
+                g.setColour(juce::Colours::white);
+                g.fillEllipse(px - 2.3f, py - 2.3f, 4.6f, 4.6f);
+            }
 
             const juce::Rectangle<float> bar(area.getX() + curveW + 10.0f, y0 + (envRowH - 15.0f) * 0.5f, meterW, 11.0f);
             g.setColour(juce::Colour(0xff181c1a));
@@ -202,17 +257,23 @@ private:
         drawEnvRow(0, "PRI", green, 0.0f,
                    loadF("priA") / 99.0f, loadF("priH") / 99.0f, loadF("priD") / 99.0f,
                    loadF("priS") / 99.0f, loadF("priR") / 99.0f,
-                   tel.priEnv.load(std::memory_order_relaxed));
+                   tel.priEnv.load(std::memory_order_relaxed),
+                   tel.priEnvStage.load(std::memory_order_relaxed),
+                   tel.priEnvProg.load(std::memory_order_relaxed));
 
         drawEnvRow(1, "SEC", cyan, 0.0f,
                    loadF("secA") / 99.0f, loadF("secH") / 99.0f, loadF("secD") / 99.0f,
                    loadF("secS") / 99.0f, loadF("secR") / 99.0f,
-                   tel.secEnv.load(std::memory_order_relaxed));
+                   tel.secEnv.load(std::memory_order_relaxed),
+                   tel.secEnvStage.load(std::memory_order_relaxed),
+                   tel.secEnvProg.load(std::memory_order_relaxed));
 
         drawEnvRow(2, "AUX", amber, loadF("auxDelay") / 127.0f,
                    loadF("auxA") / 99.0f, loadF("auxH") / 99.0f, loadF("auxD") / 99.0f,
                    loadF("auxS") / 99.0f, loadF("auxR") / 99.0f,
-                   std::abs(tel.auxEnv.load(std::memory_order_relaxed)));
+                   std::abs(tel.auxEnv.load(std::memory_order_relaxed)),
+                   tel.auxEnvStage.load(std::memory_order_relaxed),
+                   tel.auxEnvProg.load(std::memory_order_relaxed));
     }
 
     template <typename LoadStrFn>

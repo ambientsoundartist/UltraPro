@@ -191,6 +191,12 @@ public:
     int   getLastFg2Seg()   const noexcept { return fg2.getCurrentSegment(); }
     float getLastFg2Phase() const noexcept { return fg2.getSegmentPhase(); }
     bool  isFg2Active()     const noexcept { return fg2.isActive(); }
+    int   getPriEnvStage()  const noexcept { return priEnv.getStageIndex(); }
+    float getPriEnvProg()   const noexcept { return priEnv.getStageProgress(); }
+    int   getSecEnvStage()  const noexcept { return secEnv.getStageIndex(); }
+    float getSecEnvProg()   const noexcept { return secEnv.getStageProgress(); }
+    int   getAuxEnvStage()  const noexcept { return auxEnv.getStageIndex(); }
+    float getAuxEnvProg()   const noexcept { return auxEnv.getStageProgress(); }
 
     float processSample(const VoiceParams& vp, const GlobalMidiState& midi) noexcept {
         float L = 0.0f, R = 0.0f;

@@ -471,6 +471,12 @@ void UltraProteusAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer, 
         telemetry.fg2Seg.store(lead->getLastFg2Seg(), std::memory_order_relaxed);
         telemetry.fg2Phase.store(lead->getLastFg2Phase(), std::memory_order_relaxed);
         telemetry.fg2Active.store(lead->isFg2Active(), std::memory_order_relaxed);
+        telemetry.priEnvStage.store(lead->getPriEnvStage(), std::memory_order_relaxed);
+        telemetry.priEnvProg.store(lead->getPriEnvProg(), std::memory_order_relaxed);
+        telemetry.secEnvStage.store(lead->getSecEnvStage(), std::memory_order_relaxed);
+        telemetry.secEnvProg.store(lead->getSecEnvProg(), std::memory_order_relaxed);
+        telemetry.auxEnvStage.store(lead->getAuxEnvStage(), std::memory_order_relaxed);
+        telemetry.auxEnvProg.store(lead->getAuxEnvProg(), std::memory_order_relaxed);
     } else {
         telemetry.priMorph.store(vp.primary.morph, std::memory_order_relaxed);
         telemetry.secMorph.store(vp.secondary.morph, std::memory_order_relaxed);
@@ -485,6 +491,12 @@ void UltraProteusAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer, 
         telemetry.fg2Seg.store(0, std::memory_order_relaxed);
         telemetry.fg2Phase.store(0.0f, std::memory_order_relaxed);
         telemetry.fg2Active.store(false, std::memory_order_relaxed);
+        telemetry.priEnvStage.store(0, std::memory_order_relaxed);
+        telemetry.priEnvProg.store(0.0f, std::memory_order_relaxed);
+        telemetry.secEnvStage.store(0, std::memory_order_relaxed);
+        telemetry.secEnvProg.store(0.0f, std::memory_order_relaxed);
+        telemetry.auxEnvStage.store(0, std::memory_order_relaxed);
+        telemetry.auxEnvProg.store(0.0f, std::memory_order_relaxed);
     }
 }
 
