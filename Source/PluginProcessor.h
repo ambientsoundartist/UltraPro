@@ -72,12 +72,15 @@ public:
     juce::String getSecondarySampleName() const { return secondarySampleName; }
     juce::String getPrimarySamplePath() const { return primarySamplePath; }
     juce::String getSecondarySamplePath() const { return secondarySamplePath; }
+    up94::SampleLoopInfo getPrimarySampleLoop() const noexcept { return primarySampleLoop; }
+    up94::SampleLoopInfo getSecondarySampleLoop() const noexcept { return secondarySampleLoop; }
 
 private:
     static juce::AudioProcessorValueTreeState::ParameterLayout createParams();
     void syncModMatrixFromAPVTS();
     void syncFGsFromAPVTS();
-    bool readWavFile(const juce::File& wavFile, std::vector<float>& dest, double& outSampleRate);
+    bool readWavFile(const juce::File& wavFile, std::vector<float>& dest, double& outSampleRate,
+                     up94::SampleLoopInfo& outLoop, double& outRootNote);
 
     juce::AudioProcessorValueTreeState apvts;
     up94::ZPlaneCubeLibrary cubeLibrary;
@@ -96,6 +99,10 @@ private:
     std::vector<float> secondarySampleData;
     double primarySampleRate = 44100.0;
     double secondarySampleRate = 44100.0;
+    double primarySampleRoot = 60.0;
+    double secondarySampleRoot = 60.0;
+    up94::SampleLoopInfo primarySampleLoop{};
+    up94::SampleLoopInfo secondarySampleLoop{};
     juce::String primarySampleName { "(empty)" };
     juce::String secondarySampleName { "(empty)" };
     juce::String primarySamplePath;

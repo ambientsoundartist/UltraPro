@@ -71,16 +71,18 @@ public:
         lfo2Gen.prepare(sampleRate);
     }
 
-    void setPrimarySample(const std::vector<float>* data, double sourceSampleRate = 44100.0) noexcept {
+    void setPrimarySample(const std::vector<float>* data, double sourceSampleRate = 44100.0,
+                          double rootMidiNote = 60.0, const SampleLoopInfo& loop = {}) noexcept {
         if (data != nullptr && !data->empty())
-            priOsc.setSample(data, sourceSampleRate);
+            priOsc.setSample(data, sourceSampleRate, rootMidiNote, loop);
         else
             priOsc.clearSample();
     }
 
-    void setSecondarySample(const std::vector<float>* data, double sourceSampleRate = 44100.0) noexcept {
+    void setSecondarySample(const std::vector<float>* data, double sourceSampleRate = 44100.0,
+                            double rootMidiNote = 60.0, const SampleLoopInfo& loop = {}) noexcept {
         if (data != nullptr && !data->empty())
-            secOsc.setSample(data, sourceSampleRate);
+            secOsc.setSample(data, sourceSampleRate, rootMidiNote, loop);
         else
             secOsc.clearSample();
     }

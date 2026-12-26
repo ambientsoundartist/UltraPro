@@ -149,7 +149,7 @@ UltraProteusAudioProcessorEditor::UltraProteusAudioProcessorEditor(UltraProteusA
     makeLFOKnob(lfo2Var,      "lfo2Var");
     makeLFOKnob(lfo2Amt,      "lfo2Amt");
 
-    // Setup v0.9.0 Per-Layer Sample Controls
+    // Setup v0.9.1 Per-Layer Sample Controls
     auto setupSmp = [this, &apvts](SampleCtrlWidgets& sw, const juce::String& pfx) {
         auto mk = [this, &apvts](juce::Slider& s, const juce::String& id) {
             s.setSliderStyle(juce::Slider::RotaryHorizontalVerticalDrag);
@@ -537,7 +537,7 @@ void UltraProteusAudioProcessorEditor::paintFaceplate(juce::Graphics& g) {
     g.drawText("Pro", 98, 20, 62, 32, juce::Justification::centredLeft);
     g.setColour(juce::Colour(0xff9aa1aa));
     g.setFont(juce::FontOptions(9.5f, juce::Font::bold));
-    g.drawText("Z-PLANE v0.9.0  //  OPEN SOURCE", 28, 50, 180, 12, juce::Justification::centredLeft);
+    g.drawText("Z-PLANE v0.9.1  //  OPEN SOURCE", 28, 50, 180, 12, juce::Justification::centredLeft);
 
     // 3. Authentic Recessed 16x2 Backlit Lime-Green LCD in Center of Header
     const int priIdx = static_cast<int>(processor.getAPVTS().getRawParameterValue("priCube")->load());
@@ -790,7 +790,7 @@ void UltraProteusAudioProcessorEditor::paintFaceplate(juce::Graphics& g) {
         g.drawText("HARDWARE SPEC:   Rate 0.052 - 25 Hz   |   Delay 0 - 13 s (smooth fade-in)   |   Variation 0 - 127 (per-note organic drift)   |   Amount -128..+127",
                    38, 498, 824, 24, juce::Justification::centred);
     } else if (activeTab == 7) {
-        auto drawSmpCard = [&](int yTop, const char* title, const juce::String& fileName, juce::Colour col) {
+        auto drawSmpCard = [&](int yTop, const char* title, const juce::String& fileName, const up94::SampleLoopInfo& lp, juce::Colour col) {
             drawPanel(20.0f, static_cast<float>(yTop), 860.0f, 178.0f);
             g.setColour(col);
             g.fillRect(38, yTop + 16, 4, 16);
@@ -812,11 +812,24 @@ void UltraProteusAudioProcessorEditor::paintFaceplate(juce::Graphics& g) {
             g.setFont(juce::FontOptions(10.0f));
             g.drawText("PLAYBACK MODE", 456, yTop + 60, 220, 14, juce::Justification::centredLeft);
             g.drawText("Equal-power stereo pan feeds directly into FX A/B.  START* is latched at Note-On.",
-                       456, yTop + 126, 390, 18, juce::Justification::centredLeft);
+                       456, yTop + 120, 390, 16, juce::Justification::centredLeft);
+            if (lp.hasLoop) {
+                const char* mode = (lp.loopType == 1) ? "PING-PONG" : ((lp.loopType == 2) ? "REV" : "FWD");
+                g.setColour(juce::Colour(0xff76f51b));
+                g.setFont(juce::FontOptions(10.0f, juce::Font::bold));
+                g.drawText("EMBEDDED LOOP: " + juce::String(static_cast<juce::int64>(lp.loopStart))
+                           + " -> " + juce::String(static_cast<juce::int64>(lp.loopEnd)) + "  [" + mode + "]",
+                           456, yTop + 140, 390, 16, juce::Justification::centredLeft);
+            } else {
+                g.setColour(juce::Colour(0xff7e8792));
+                g.setFont(juce::FontOptions(9.5f));
+                g.drawText("EMBEDDED LOOP: None (loops full sample when LOOP LED is on)",
+                           456, yTop + 140, 390, 16, juce::Justification::centredLeft);
+            }
         };
 
-        drawSmpCard(110, "PRIMARY SAMPLE CONTROLS",   processor.getPrimarySampleName(),   juce::Colour(0xff76f51b));
-        drawSmpCard(304, "SECONDARY SAMPLE CONTROLS", processor.getSecondarySampleName(), juce::Colour(0xff5cc9f5));
+        drawSmpCard(110, "PRIMARY SAMPLE CONTROLS",   processor.getPrimarySampleName(),   processor.getPrimarySampleLoop(),   juce::Colour(0xff76f51b));
+        drawSmpCard(304, "SECONDARY SAMPLE CONTROLS", processor.getSecondarySampleName(), processor.getSecondarySampleLoop(), juce::Colour(0xff5cc9f5));
         drawPanel(20.0f, 496.0f, 860.0f, 60.0f);
         g.setColour(juce::Colour(0xffcfd4da));
         g.setFont(juce::FontOptions(10.5f));

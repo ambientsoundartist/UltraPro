@@ -233,40 +233,106 @@ bool UltraProteusAudioProcessor::isBusesLayoutSupported(const BusesLayout& layou
     return layouts.getMainOutputChannelSet() == juce::AudioChannelSet::stereo();
 }
 
-bool UltraProteusAudioProcessor::readWavFile(const juce::File& wavFile, std::vector<float>& dest, double& outSampleRate) {
+namespace {
+inline uint32_t readU32LE(const uint8_t* p) noexcept {
+    return static_cast<uint32_t>(p[0])
+         | (static_cast<uint32_t>(p[1]) << 8)
+         | (static_cast<uint32_t>(p[2]) << 16)
+         | (static_cast<uint32_t>(p[3]) << 24);
+}
+
+void parseWavSmplChunk(const juce::File& wavFile, size_t numSamples,
+                       up94::SampleLoopInfo& outLoop, double& outRootNote) {
+    outLoop = {};
+    outRootNote = 60.0;
+    std::unique_ptr<juce::FileInputStream> in(wavFile.createInputStream());
+    if (in == nullptr || !in->openedOk()) return;
+
+    uint8_t riff[12]{};
+    if (in->read(riff, 12) != 12) return;
+    const bool isRiff = (riff[0] == 'R' && riff[1] == 'I' && riff[2] == 'F' && riff[3] == 'F');
+    const bool isRf64 = (riff[0] == 'R' && riff[1] == 'F' && riff[2] == '6' && riff[3] == '4');
+    const bool isWave = (riff[8] == 'W' && riff[9] == 'A' && riff[10] == 'V' && riff[11] == 'E');
+    if ((!isRiff && !isRf64) || !isWave) return;
+
+    const juce::int64 fileSize = in->getTotalLength();
+    while (in->getPosition() + 8 <= fileSize) {
+        uint8_t hdr[8]{};
+        if (in->read(hdr, 8) != 8) break;
+        const uint32_t chunkSize = readU32LE(hdr + 4);
+        const juce::int64 chunkStart = in->getPosition();
+
+        if (hdr[0] == 's' && hdr[1] == 'm' && hdr[2] == 'p' && hdr[3] == 'l' && chunkSize >= 36) {
+            uint8_t smplHdr[36]{};
+            if (in->read(smplHdr, 36) == 36) {
+                const uint32_t midiUnity = readU32LE(smplHdr + 12);
+                if (midiUnity > 0 && midiUnity <= 127)
+                    outRootNote = static_cast<double>(midiUnity);
+
+                const uint32_t numLoops = readU32LE(smplHdr + 28);
+                if (numLoops > 0 && chunkSize >= 60) {
+                    uint8_t loopBytes[24]{};
+                    if (in->read(loopBytes, 24) == 24) {
+                        const uint32_t loopType = readU32LE(loopBytes + 4);
+                        const uint32_t loopStart = readU32LE(loopBytes + 8);
+                        const uint32_t loopEndIncl = readU32LE(loopBytes + 12);
+                        const size_t le = std::min(static_cast<size_t>(loopEndIncl) + 1, numSamples);
+                        if (loopStart < le && (le - loopStart) >= 2) {
+                            outLoop.hasLoop = true;
+                            outLoop.loopStart = static_cast<size_t>(loopStart);
+                            outLoop.loopEnd = le;
+                            outLoop.loopType = static_cast<int>(loopType <= 2 ? loopType : 0);
+                        }
+                    }
+                }
+            }
+            return;
+        }
+
+        const juce::int64 skipTo = chunkStart + static_cast<juce::int64>(chunkSize) + (chunkSize & 1u);
+        if (skipTo <= chunkStart || skipTo > fileSize) break;
+        in->setPosition(skipTo);
+    }
+}
+} // namespace
+
+bool UltraProteusAudioProcessor::readWavFile(const juce::File& wavFile, std::vector<float>& dest,
+                                             double& outSampleRate, up94::SampleLoopInfo& outLoop,
+                                             double& outRootNote) {
     std::unique_ptr<juce::AudioFormatReader> reader(formatManager.createReaderFor(wavFile));
     if (reader == nullptr) return false;
     juce::AudioBuffer<float> tmp(1, static_cast<int>(reader->lengthInSamples));
     reader->read(&tmp, 0, tmp.getNumSamples(), 0, true, false);
     dest.assign(tmp.getReadPointer(0), tmp.getReadPointer(0) + tmp.getNumSamples());
     outSampleRate = reader->sampleRate > 0.0 ? reader->sampleRate : 44100.0;
+    parseWavSmplChunk(wavFile, dest.size(), outLoop, outRootNote);
     return true;
 }
 
 void UltraProteusAudioProcessor::loadPrimarySample(const juce::File& wavFile) {
-    if (!readWavFile(wavFile, primarySampleData, primarySampleRate)) return;
+    if (!readWavFile(wavFile, primarySampleData, primarySampleRate, primarySampleLoop, primarySampleRoot)) return;
     primarySampleName = wavFile.getFileName();
     primarySamplePath = wavFile.getFullPathName();
-    for (auto& v : voices) v.setPrimarySample(&primarySampleData, primarySampleRate);
+    for (auto& v : voices) v.setPrimarySample(&primarySampleData, primarySampleRate, primarySampleRoot, primarySampleLoop);
 }
 
 void UltraProteusAudioProcessor::loadSecondarySample(const juce::File& wavFile) {
-    if (!readWavFile(wavFile, secondarySampleData, secondarySampleRate)) return;
+    if (!readWavFile(wavFile, secondarySampleData, secondarySampleRate, secondarySampleLoop, secondarySampleRoot)) return;
     secondarySampleName = wavFile.getFileName();
     secondarySamplePath = wavFile.getFullPathName();
-    for (auto& v : voices) v.setSecondarySample(&secondarySampleData, secondarySampleRate);
+    for (auto& v : voices) v.setSecondarySample(&secondarySampleData, secondarySampleRate, secondarySampleRoot, secondarySampleLoop);
 }
 
 void UltraProteusAudioProcessor::clearPrimarySample() {
     primarySampleData.clear();
-    primarySampleName = "(empty)";
+    primarySampleName = "(empty)"; primarySampleLoop = {}; primarySampleRoot = 60.0;
     primarySamplePath.clear();
     for (auto& v : voices) v.setPrimarySample(nullptr);
 }
 
 void UltraProteusAudioProcessor::clearSecondarySample() {
     secondarySampleData.clear();
-    secondarySampleName = "(empty)";
+    secondarySampleName = "(empty)"; secondarySampleLoop = {}; secondarySampleRoot = 60.0;
     secondarySamplePath.clear();
     for (auto& v : voices) v.setSecondarySample(nullptr);
 }
