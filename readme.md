@@ -1,4 +1,4 @@
-# UltraPro v1.0.0 Z-Plane Filter Synthesizer (VST3)
+# UltraPro v1.0.0 — Clean-Room Z-Plane Filter Synthesizer (VST3)
 
 **Crafted in collaboration by Audio Artisan × Gemini**
 
@@ -8,18 +8,60 @@
 
 ## Screenshots (v1.0.0 — All 10 Tabs)
 
-| Tab | Preview | 
-| ----- | ----- | 
-| **1. LAYERS** — Dual Z-Plane filter layers, Tone/Freq/Morph/Xform2/Level, Alt Vol AHDSR & Aux DAHDSR |  | 
-| **2. VOICE** — Polyphonic Portamento (Mono to Poly 5, Lin / Ex1–Ex8) & Crossfade / Cross-Switch |  | 
-| **3. CTRL** — Pitch Bend Range, Pressure & MIDI A–D scalers, Footswitch 1–3 routing, Velocity Curves |  | 
-| **4. LFOs** — Dual 5-waveform LFOs (`0.052–25 Hz`, Delay `0–13 s`, Variation, Amount `-128..+127`) |  | 
-| **5. FGs** — Dual 8-segment Function Generators with 63 curve shapes & 16 conditional jumps |  | 
-| **6. SAMPLES** — Per-layer Start\*, Transpose, Coarse/Fine tuning, Double+Detune, Pan & embedded `'smpl'` loops |  | 
-| **7. MATRIX** — Full Note-On & Realtime Modulation Matrix (10 + 10 patch cords) |  | 
-| **8. FX** — Dual Digital FX A (24 effects + Off) & FX B (8 effects + Off) with B→A routing |  | 
-| **9. SCOPES** — Auto-gain oscilloscope, live envelope phosphor dots, animated FG traces & 14-pole filter plot |  | 
-| **10. PRESETS** — `.up94` preset library with Save/Load/Delete, Open Dir & optional WAV copy |  | 
+&lt;table&gt;
+  &lt;tr&gt;
+    &lt;td align=&quot;center&quot; width=&quot;50%&quot;&gt;
+      &lt;strong&gt;1. LAYERS&lt;/strong&gt; — Dual Z-Plane Filters &amp;amp; Envelopes&lt;br&gt;
+      &lt;a href=&quot;screenshots/1-LAYERS.jpg&quot;&gt;&lt;img src=&quot;screenshots/1-LAYERS.jpg&quot; alt=&quot;LAYERS&quot; width=&quot;460&quot;&gt;&lt;/a&gt;
+    &lt;/td&gt;
+    &lt;td align=&quot;center&quot; width=&quot;50%&quot;&gt;
+      &lt;strong&gt;2. VOICE&lt;/strong&gt; — Polyphonic Portamento &amp;amp; Crossfade&lt;br&gt;
+      &lt;a href=&quot;screenshots/2-VOICE.jpg&quot;&gt;&lt;img src=&quot;screenshots/2-VOICE.jpg&quot; alt=&quot;VOICE&quot; width=&quot;460&quot;&gt;&lt;/a&gt;
+    &lt;/td&gt;
+  &lt;/tr&gt;
+  &lt;tr&gt;
+    &lt;td align=&quot;center&quot;&gt;
+      &lt;strong&gt;3. CTRL&lt;/strong&gt; — Pitch Bend, Pressure, MIDI A–D, Footswitches &amp;amp; Velocity Curves&lt;br&gt;
+      &lt;a href=&quot;screenshots/3-CTRL.jpg&quot;&gt;&lt;img src=&quot;screenshots/3-CTRL.jpg&quot; alt=&quot;CTRL&quot; width=&quot;460&quot;&gt;&lt;/a&gt;
+    &lt;/td&gt;
+    &lt;td align=&quot;center&quot;&gt;
+      &lt;strong&gt;4. LFOs&lt;/strong&gt; — Dual 5-Waveform LFO Engine&lt;br&gt;
+      &lt;a href=&quot;screenshots/4-LFOS.jpg&quot;&gt;&lt;img src=&quot;screenshots/4-LFOS.jpg&quot; alt=&quot;LFOs&quot; width=&quot;460&quot;&gt;&lt;/a&gt;
+    &lt;/td&gt;
+  &lt;/tr&gt;
+  &lt;tr&gt;
+    &lt;td align=&quot;center&quot;&gt;
+      &lt;strong&gt;5. FGs&lt;/strong&gt; — Dual 8-Segment Function Generators (63 Shapes)&lt;br&gt;
+      &lt;a href=&quot;screenshots/5-FGS.PNG&quot;&gt;&lt;img src=&quot;screenshots/5-FGS.PNG&quot; alt=&quot;FGs&quot; width=&quot;460&quot;&gt;&lt;/a&gt;
+    &lt;/td&gt;
+    &lt;td align=&quot;center&quot;&gt;
+      &lt;strong&gt;6. SAMPLES&lt;/strong&gt; — Tuning, Double+Detune &amp;amp; Embedded &lt;code&gt;smpl&lt;/code&gt; Loops&lt;br&gt;
+      &lt;a href=&quot;screenshots/6-SAMPLES.jpg&quot;&gt;&lt;img src=&quot;screenshots/6-SAMPLES.jpg&quot; alt=&quot;SAMPLES&quot; width=&quot;460&quot;&gt;&lt;/a&gt;
+    &lt;/td&gt;
+  &lt;/tr&gt;
+  &lt;tr&gt;
+    &lt;td align=&quot;center&quot;&gt;
+      &lt;strong&gt;7. MATRIX&lt;/strong&gt; — Full Note-On &amp;amp; Realtime Modulation Matrix&lt;br&gt;
+      &lt;a href=&quot;screenshots/7-MATRIX.PNG&quot;&gt;&lt;img src=&quot;screenshots/7-MATRIX.PNG&quot; alt=&quot;MATRIX&quot; width=&quot;460&quot;&gt;&lt;/a&gt;
+    &lt;/td&gt;
+    &lt;td align=&quot;center&quot;&gt;
+      &lt;strong&gt;8. FX&lt;/strong&gt; — Dual Digital FX A (24) &amp;amp; FX B (8) with B→A Routing&lt;br&gt;
+      &lt;a href=&quot;screenshots/8-FX.PNG&quot;&gt;&lt;img src=&quot;screenshots/8-FX.PNG&quot; alt=&quot;FX&quot; width=&quot;460&quot;&gt;&lt;/a&gt;
+    &lt;/td&gt;
+  &lt;/tr&gt;
+  &lt;tr&gt;
+    &lt;td align=&quot;center&quot;&gt;
+      &lt;strong&gt;9. SCOPES&lt;/strong&gt; — Auto-Gain Scope, Envelopes, FGs &amp;amp; 14-Pole Response&lt;br&gt;
+      &lt;a href=&quot;screenshots/9-SCOPES.jpg&quot;&gt;&lt;img src=&quot;screenshots/9-SCOPES.jpg&quot; alt=&quot;SCOPES&quot; width=&quot;460&quot;&gt;&lt;/a&gt;
+    &lt;/td&gt;
+    &lt;td align=&quot;center&quot;&gt;
+      &lt;strong&gt;10. PRESETS&lt;/strong&gt; — &lt;code&gt;.up94&lt;/code&gt; Preset Library &amp;amp; WAV Bundling&lt;br&gt;
+      &lt;a href=&quot;screenshots/10-PRESETS.PNG&quot;&gt;&lt;img src=&quot;screenshots/10-PRESETS.PNG&quot; alt=&quot;PRESETS&quot; width=&quot;460&quot;&gt;&lt;/a&gt;
+    &lt;/td&gt;
+  &lt;/tr&gt;
+&lt;/table&gt;
+
+---
 
 ## Key Features (v1.0.0)
 
