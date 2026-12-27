@@ -42,6 +42,7 @@ enum class NoteOnDest : uint8_t {
     PriRelease,
     SecRelease,
     LayerMix,
+    Crossfade,
     Count
 };
 
@@ -74,6 +75,7 @@ enum class RealtimeDest : uint8_t {
     LFO2Rate,
     LFO1Amt,
     LFO2Amt,
+    Crossfade,
     Count
 };
 
@@ -168,6 +170,27 @@ public:
         return sum;
     }
 
+    bool hasNoteOnDest(NoteOnDest d) const noexcept {
+        for (const auto& c : noteOnCords)
+            if (c.source != NoteOnSource::Off && c.dest == d && std::abs(c.amount) > 0.001f)
+                return true;
+        return false;
+    }
+
+    // Evaluates 0..1 threshold value for Cross-Switch Note-On (Key/Velocity/CC/etc.)
+    float evalXSwitchNoteOn(const ModSourcesState& st, int midiNote, float vel01) const noexcept {
+        for (const auto& c : noteOnCords) {
+            if (c.dest == NoteOnDest::Crossfade && c.source != NoteOnSource::Off && std::abs(c.amount) > 0.001f) {
+                switch (c.source) {
+                    case NoteOnSource::Key:      return static_cast<float>(midiNote) / 127.0f;
+                    case NoteOnSource::Velocity: return vel01;
+                    default:                     return std::clamp(st.getNoteOn(c.source), 0.0f, 1.0f);
+                }
+            }
+        }
+        return -1.0f; // no Note-On cord assigned to Crossfade
+    }
+
     bool hasRealtimeDest(RealtimeDest d) const noexcept {
         for (const auto& c : realtimeCords)
             if (c.source != RealtimeSource::Off && c.dest == d && std::abs(c.amount) > 0.001f)
@@ -188,7 +211,7 @@ public:
             "Off", "Pri Pitch", "Sec Pitch", "Pri Tone*", "Sec Tone*",
             "Pri Freq*", "Sec Freq*", "Pri Xform2*", "Sec Xform2*",
             "Pri Level*", "Sec Level*", "Pri Attack*", "Sec Attack*",
-            "Pri Decay*", "Sec Decay*", "Pri Rel*", "Sec Rel*", "Layer Mix*"
+            "Pri Decay*", "Sec Decay*", "Pri Rel*", "Sec Rel*", "Layer Mix*", "Crossfade*"
         };
         return kNames[std::clamp(i, 0, static_cast<int>(NoteOnDest::Count) - 1)];
     }
@@ -205,7 +228,7 @@ public:
     static const char* realtimeDestName(int i) noexcept {
         static const char* kNames[] = {
             "Off", "Pri Pitch", "Sec Pitch", "Pri Morph", "Sec Morph",
-            "Amp Vol", "Layer Mix", "LFO 1 Rate", "LFO 2 Rate", "LFO 1 Amt", "LFO 2 Amt"
+            "Amp Vol", "Layer Mix", "LFO 1 Rate", "LFO 2 Rate", "LFO 1 Amt", "LFO 2 Amt", "Crossfade"
         };
         return kNames[std::clamp(i, 0, static_cast<int>(RealtimeDest::Count) - 1)];
     }

@@ -194,12 +194,12 @@ UltraProteusAudioProcessorEditor::UltraProteusAudioProcessorEditor(UltraProteusA
     auto mkPortKnob = [this, &apvts](juce::Slider& s, const juce::String& id) {
         s.setSliderStyle(juce::Slider::RotaryHorizontalVerticalDrag);
         s.setTextBoxStyle(juce::Slider::TextBoxBelow, false, 58, 16);
+        content.addChildComponent(s);
+        sliderAtts.push_back(std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment>(apvts, id, s));
         s.textFromValueFunction = [](double v) {
             const int iv = static_cast<int>(std::round(v));
             return iv <= 0 ? juce::String("Off") : juce::String(iv).paddedLeft('0', 3);
         };
-        content.addChildComponent(s);
-        sliderAtts.push_back(std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment>(apvts, id, s));
         s.updateText();
     };
     mkPortKnob(priPortRate, "priPortRate");
@@ -223,6 +223,43 @@ UltraProteusAudioProcessorEditor::UltraProteusAudioProcessorEditor(UltraProteusA
     priPortShapeBox.onChange = [this] { content.repaint(); };
     secPortShapeBox.onChange = [this] { content.repaint(); };
 
+    // Setup v0.9.7 VOICE tab: Crossfade / Cross-Switch
+    xfadeModeBox.addItem("Off", 1);
+    xfadeModeBox.addItem("X-Fade", 2);
+    xfadeModeBox.addItem("X-Switch", 3);
+    xfadeDirBox.addItem("Pri -> Sec", 1);
+    xfadeDirBox.addItem("Sec -> Pri", 2);
+    content.addChildComponent(xfadeModeBox);
+    content.addChildComponent(xfadeDirBox);
+    comboAtts.push_back(std::make_unique<juce::AudioProcessorValueTreeState::ComboBoxAttachment>(apvts, "xfadeMode", xfadeModeBox));
+    comboAtts.push_back(std::make_unique<juce::AudioProcessorValueTreeState::ComboBoxAttachment>(apvts, "xfadeDir",  xfadeDirBox));
+    xfadeModeBox.onChange = [this] { content.repaint(); };
+    xfadeDirBox.onChange  = [this] { content.repaint(); };
+
+    auto mkXfKnob = [this, &apvts](juce::Slider& s, const juce::String& id, bool isNote = false) {
+        s.setSliderStyle(juce::Slider::RotaryHorizontalVerticalDrag);
+        s.setTextBoxStyle(juce::Slider::TextBoxBelow, false, 68, 16);
+        content.addChildComponent(s);
+        sliderAtts.push_back(std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment>(apvts, id, s));
+        if (isNote) {
+            s.textFromValueFunction = [](double v) {
+                static const char* kNotes[12] = { "C","C#","D","D#","E","F","F#","G","G#","A","A#","B" };
+                const int n = std::clamp(static_cast<int>(std::round(v)), 0, 127);
+                const int oct = (n / 12) - 2;
+                return juce::String(n).paddedLeft('0', 3) + " (" + kNotes[n % 12] + juce::String(oct) + ")";
+            };
+        } else {
+            s.textFromValueFunction = [](double v) {
+                return juce::String(static_cast<int>(std::round(v))).paddedLeft('0', 3);
+            };
+        }
+        s.onValueChange = [this] { content.repaint(); };
+        s.updateText();
+    };
+    mkXfKnob(xfadeBal, "xfadeBal");
+    mkXfKnob(xfadeAmt, "xfadeAmt");
+    mkXfKnob(xswPoint, "xswPoint", true);
+
     updateTabVisibility();
 
     // Lay out all child widgets at fixed base coordinates inside `content`
@@ -244,12 +281,18 @@ UltraProteusAudioProcessorEditor::UltraProteusAudioProcessorEditor(UltraProteusA
     tabScopesBtn.setButtonText("SCOPES");
     tabPresetsBtn.setButtonText("PRESETS");
 
-    // VOICE tab layout (Portamento)
+    // VOICE tab layout (Portamento + Crossfade / Cross-Switch)
     priPortRate.setBounds    (46,  188, 92, 92);
     priPortShapeBox.setBounds(152, 198, 108, 28);
     secPortRate.setBounds    (340, 188, 92, 92);
     secPortShapeBox.setBounds(446, 198, 108, 28);
     portModeBox.setBounds    (640, 198, 210, 28);
+
+    xfadeModeBox.setBounds(46,  426, 126, 28);
+    xfadeDirBox.setBounds (46,  482, 126, 28);
+    xfadeBal.setBounds    (200, 424, 90,  86);
+    xfadeAmt.setBounds    (306, 424, 90,  86);
+    xswPoint.setBounds    (412, 424, 90,  86);
 
     // SMP tab layout (Primary top card, Secondary bottom card)
     auto laySmp = [](SampleCtrlWidgets& sw, int yTop) {
@@ -517,6 +560,11 @@ void UltraProteusAudioProcessorEditor::updateTabVisibility() {
     priPortShapeBox.setVisible(showVoice);
     secPortShapeBox.setVisible(showVoice);
     portModeBox.setVisible(showVoice);
+    xfadeModeBox.setVisible(showVoice);
+    xfadeDirBox.setVisible(showVoice);
+    xfadeBal.setVisible(showVoice);
+    xfadeAmt.setVisible(showVoice);
+    xswPoint.setVisible(showVoice);
     auto setSmpVis = [](SampleCtrlWidgets& sw, bool v) {
         sw.start.setVisible(v); sw.trans.setVisible(v); sw.coarse.setVisible(v);
         sw.fine.setVisible(v);  sw.dblDet.setVisible(v); sw.pan.setVisible(v);
@@ -618,7 +666,7 @@ void UltraProteusAudioProcessorEditor::paintFaceplate(juce::Graphics& g) {
     g.drawText("Pro", 98, 20, 62, 32, juce::Justification::centredLeft);
     g.setColour(juce::Colour(0xff9aa1aa));
     g.setFont(juce::FontOptions(9.5f, juce::Font::bold));
-    g.drawText("Z-PLANE v0.9.6  //  OPEN SOURCE", 28, 50, 180, 12, juce::Justification::centredLeft);
+    g.drawText("Z-PLANE v0.9.7  //  OPEN SOURCE", 28, 50, 180, 12, juce::Justification::centredLeft);
 
     // 3. Authentic Recessed 16x2 Backlit Lime-Green LCD in Center of Header
     const int priIdx = static_cast<int>(processor.getAPVTS().getRawParameterValue("priCube")->load());
@@ -999,21 +1047,101 @@ void UltraProteusAudioProcessorEditor::paintFaceplate(juce::Graphics& g) {
         g.drawFittedText("Sets how many simultaneous notes glide from the previous note or chord (Mono to Poly 5 keys). Works in and out of Solo Mode.",
                          640, 240, 210, 68, juce::Justification::topLeft, 5);
 
-        // Reserved Voice Expansion Panel
+        // Crossfade / Cross-Switch Panel (Preset Menu pp. 111-113)
         drawPanel(20.0f, 358.0f, 860.0f, 198.0f);
         g.setColour(juce::Colour(0xff5cc9f5));
         g.fillRect(38, 376, 4, 16);
         g.setColour(juce::Colour(0xffeef1f4));
         g.setFont(juce::FontOptions(12.5f, juce::Font::bold));
-        g.drawText("VOICE & PERFORMANCE SLOTS  //  READY FOR EXPANSION", 50, 372, 520, 22, juce::Justification::centredLeft);
+        g.drawText("CROSSFADE / CROSS-SWITCH   //   ASSIGN 'Crossfade' IN MATRIX", 50, 372, 560, 22, juce::Justification::centredLeft);
+
+        g.setColour(juce::Colour(0xffd4d9df));
+        g.setFont(juce::FontOptions(9.5f, juce::Font::bold));
+        g.drawText("XFADE MODE",   46,  408, 126, 14, juce::Justification::centredLeft);
+        g.drawText("DIRECTION",    46,  464, 126, 14, juce::Justification::centredLeft);
+        g.drawText("BALANCE",      200, 408, 90,  14, juce::Justification::centred);
+        g.drawText("AMOUNT",       306, 408, 90,  14, juce::Justification::centred);
+        g.drawText("XSWITCH PT",   412, 408, 90,  14, juce::Justification::centred);
+
+        // Live Crossfade Slope Diagram (matching manual p. 112)
+        const int gx = 532, gy = 408, gw = 326, gh = 92;
+        g.setColour(juce::Colour(0xff0b120d));
+        g.fillRoundedRectangle(static_cast<float>(gx), static_cast<float>(gy), static_cast<float>(gw), static_cast<float>(gh), 4.0f);
+        g.setColour(juce::Colour(0x33ffffff));
+        g.drawRoundedRectangle(static_cast<float>(gx), static_cast<float>(gy), static_cast<float>(gw), static_cast<float>(gh), 4.0f, 1.0f);
+
+        const int xfMode = juce::jmax(0, xfadeModeBox.getSelectedItemIndex());
+        const int xfDir  = juce::jmax(0, xfadeDirBox.getSelectedItemIndex());
+        const float balN = static_cast<float>(xfadeBal.getValue() / 127.0);
+        const float amtN = static_cast<float>(std::max(0.01, xfadeAmt.getValue() / 255.0));
+        const float swN  = static_cast<float>(xswPoint.getValue() / 127.0);
+
+        const float pad = 10.0f;
+        const float px0 = gx + pad, py0 = gy + pad, pw = gw - 2.0f * pad, ph = gh - 2.0f * pad;
+        if (xfMode == 0) {
+            g.setColour(juce::Colour(0xff6b727c));
+            g.setFont(juce::FontOptions(10.5f));
+            g.drawText("Crossfade Off - using main MIX knob", gx, gy, gw, gh, juce::Justification::centred);
+        } else if (xfMode == 2) {
+            // X-Switch step diagram
+            const float sx = px0 + swN * pw;
+            const float pVal = (xfDir == 0) ? 1.0f : 0.0f;
+            juce::Path pPath, sPath;
+            pPath.startNewSubPath(px0, py0 + (1.0f - pVal) * ph);
+            pPath.lineTo(sx, py0 + (1.0f - pVal) * ph);
+            pPath.lineTo(sx, py0 + pVal * ph);
+            pPath.lineTo(px0 + pw, py0 + pVal * ph);
+
+            sPath.startNewSubPath(px0, py0 + pVal * ph);
+            sPath.lineTo(sx, py0 + pVal * ph);
+            sPath.lineTo(sx, py0 + (1.0f - pVal) * ph);
+            sPath.lineTo(px0 + pw, py0 + (1.0f - pVal) * ph);
+
+            g.setColour(juce::Colour(0xff76f51b));
+            g.strokePath(pPath, juce::PathStrokeType(2.0f));
+            g.setColour(juce::Colour(0xff5cc9f5));
+            g.strokePath(sPath, juce::PathStrokeType(2.0f));
+            g.setColour(juce::Colour(0xaaffffff));
+            g.drawVerticalLine(static_cast<int>(sx), py0, py0 + ph);
+            g.setColour(juce::Colour(0xffd4d9df));
+            g.setFont(juce::FontOptions(9.0f, juce::Font::bold));
+            g.drawText("X-SWITCH (Note-On only)", gx + 8, gy + 2, gw - 16, 12, juce::Justification::centredLeft);
+        } else {
+            // X-Fade slope diagram
+            juce::Path pPath, sPath;
+            for (int i = 0; i <= 48; ++i) {
+                const float u = static_cast<float>(i) / 48.0f;
+                const float mod = (u - 0.5f) * 2.0f;
+                float mix = std::clamp(balN + mod * (0.5f / amtN), 0.0f, 1.0f);
+                if (xfDir == 1) mix = 1.0f - mix;
+                const float pri = 1.0f - mix;
+                const float x = px0 + u * pw;
+                if (i == 0) {
+                    pPath.startNewSubPath(x, py0 + (1.0f - pri) * ph);
+                    sPath.startNewSubPath(x, py0 + (1.0f - mix) * ph);
+                } else {
+                    pPath.lineTo(x, py0 + (1.0f - pri) * ph);
+                    sPath.lineTo(x, py0 + (1.0f - mix) * ph);
+                }
+            }
+            g.setColour(juce::Colour(0xff76f51b));
+            g.strokePath(pPath, juce::PathStrokeType(2.0f));
+            g.setColour(juce::Colour(0xff5cc9f5));
+            g.strokePath(sPath, juce::PathStrokeType(2.0f));
+            g.setColour(juce::Colour(0x66ffffff));
+            const float bx = px0 + balN * pw;
+            g.drawVerticalLine(static_cast<int>(bx), py0, py0 + ph);
+            g.setColour(juce::Colour(0xff76f51b));
+            g.setFont(juce::FontOptions(9.0f, juce::Font::bold));
+            g.drawText("PRI", gx + 8, gy + 2, 32, 12, juce::Justification::centredLeft);
+            g.setColour(juce::Colour(0xff5cc9f5));
+            g.drawText("SEC", gx + gw - 40, gy + 2, 32, 12, juce::Justification::centredRight);
+        }
+
         g.setColour(juce::Colour(0xff8c939c));
-        g.setFont(juce::FontOptions(11.0f));
-        g.drawText("This tab is reserved for upcoming UltraProteus voice parameters (Solo Mode, Pitch Bend Range, Key/Vel Zones & Crossfade, and more).",
-                   38, 434, 824, 24, juce::Justification::centred);
-        g.setColour(juce::Colour(0xff6b727c));
-        g.setFont(juce::FontOptions(10.0f));
-        g.drawText("TIP:  Try Poly 3 keys with Ex4 or Ex8 on pads—chords glide up quickly and settle smoothly into each target note!",
-                   38, 466, 824, 22, juce::Justification::centred);
+        g.setFont(juce::FontOptions(9.5f));
+        g.drawText("TIP:  Assign Key, Velocity, or ModWhl -> Crossfade in MATRIX.  X-Switch latches at Note-On using XSWITCH PT (064 = E3).  Portamento Poly 3 + Ex4/Ex8 glides chords smoothly!",
+                   36, 524, 828, 18, juce::Justification::centred);
     }
 
     g.setColour(juce::Colour(0xff8c939c));

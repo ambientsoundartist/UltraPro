@@ -45,6 +45,12 @@ struct VoiceParams {
 
     float drive = 1.0f;
     float layerMix = 0.0f;      // 0.0 = Primary only, 1.0 = Secondary only
+    // v0.9.7 Crossfade / Cross-Switch (Preset Menu pp. 111-113)
+    int xfadeMode = 0;          // 0 = Off, 1 = X-Fade, 2 = X-Switch
+    int xfadeDir  = 0;          // 0 = Pri -> Sec, 1 = Sec -> Pri
+    float xfadeBal = 64.0f;     // 0..127 (64 = equal volume at 0 mod)
+    float xfadeAmt = 128.0f;    // 0..255 (larger = wider/gentler fade)
+    float xswPoint = 64.0f;     // 0..127 (64 = E3) Note-On threshold for X-Switch
     float lfo1RateHz = 1.6f;
     float lfo2RateHz = 0.7f;
     LFOParams lfo1{};
@@ -177,6 +183,15 @@ public:
         latchedPriPitch = sumN(NoteOnDest::PriPitch) * 12.0f;
         latchedSecPitch = sumN(NoteOnDest::SecPitch) * 12.0f;
         latchedLayerMixOffset = sumN(NoteOnDest::LayerMix);
+        latchedXFadeMod       = sumN(NoteOnDest::Crossfade);
+        if (vp.xfadeMode == 2 && mm != nullptr) {
+            const float swVal = mm->evalXSwitchNoteOn(st, midiNote, vel01);
+            bool hit = (swVal >= 0.0f) ? (swVal >= (vp.xswPoint / 127.0f)) : (vp.xfadeBal >= 64.0f);
+            if (vp.xfadeDir == 1) hit = !hit;
+            latchedXSwitchMix = hit ? 1.0f : 0.0f;
+        } else {
+            latchedXSwitchMix = 0.0f;
+        }
 
         priTone.reset();
         priTone.setCutoffNorm(std::clamp(vp.primary.tone + sumN(NoteOnDest::PriTone), 0.0f, 1.0f));
@@ -336,7 +351,18 @@ public:
         const float priMorphMod = sumR(RealtimeDest::PriMorph);
         const float secMorphMod = sumR(RealtimeDest::SecMorph);
 
-        const float mix = std::clamp(vp.layerMix + latchedLayerMixOffset + sumR(RealtimeDest::LayerMix), 0.0f, 1.0f);
+        float mix = std::clamp(vp.layerMix + latchedLayerMixOffset + sumR(RealtimeDest::LayerMix), 0.0f, 1.0f);
+        if (vp.xfadeMode == 1) {
+            // X-Fade: balance + (Note-On + Realtime Crossfade mod) scaled by amount (0..255)
+            const float bal = std::clamp(vp.xfadeBal / 127.0f, 0.0f, 1.0f);
+            const float amt = std::max(0.01f, vp.xfadeAmt / 255.0f);
+            const float mod = latchedXFadeMod + sumR(RealtimeDest::Crossfade);
+            float pos = std::clamp(bal + mod * (0.5f / amt), 0.0f, 1.0f);
+            mix = (vp.xfadeDir == 1) ? (1.0f - pos) : pos;
+        } else if (vp.xfadeMode == 2) {
+            // X-Switch: strictly latched at Note-On (realtime controllers ignored per manual)
+            mix = latchedXSwitchMix;
+        }
         const float ampMod = std::clamp(1.0f + sumR(RealtimeDest::AmpVolume), 0.0f, 2.0f);
 
         // Update filter coordinates BEFORE processing sample (zero 1-sample lag)
@@ -394,6 +420,8 @@ private:
     float latchedPriPitch = 0.0f;
     float latchedSecPitch = 0.0f;
     float latchedLayerMixOffset = 0.0f;
+    float latchedXFadeMod = 0.0f;
+    float latchedXSwitchMix = 0.0f;
 
     float priPortStartOffset = 0.0f, priPortDur = 0.0f, priPortElapsed = 0.0f;
     float secPortStartOffset = 0.0f, secPortDur = 0.0f, secPortElapsed = 0.0f;

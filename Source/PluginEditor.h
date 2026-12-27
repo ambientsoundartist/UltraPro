@@ -114,6 +114,10 @@ private:
     juce::Slider   priPortRate, secPortRate;
     juce::ComboBox priPortShapeBox, secPortShapeBox, portModeBox;
 
+    // v0.9.7 VOICE tab: Crossfade / Cross-Switch
+    juce::ComboBox xfadeModeBox, xfadeDirBox;
+    juce::Slider   xfadeBal, xfadeAmt, xswPoint;
+
     void loadSelectedPreset();
     void saveCurrentPreset();
     void deleteSelectedPreset();

@@ -202,6 +202,15 @@ juce::AudioProcessorValueTreeState::ParameterLayout UltraProteusAudioProcessor::
         p.push_back(std::make_unique<juce::AudioParameterChoice>("priPortShape", "Pri Portamento Shape", portShapes, 0));
         p.push_back(std::make_unique<juce::AudioParameterChoice>("secPortShape", "Sec Portamento Shape", portShapes, 0));
         p.push_back(std::make_unique<juce::AudioParameterChoice>("portMode",     "Portamento Mode",      portModes,  0));
+
+        // v0.9.7 Crossfade / Cross-Switch (Preset Menu pp. 111-113)
+        juce::StringArray xfModes { "Off", "X-Fade", "X-Switch" };
+        juce::StringArray xfDirs  { "Pri -> Sec", "Sec -> Pri" };
+        p.push_back(std::make_unique<juce::AudioParameterChoice>("xfadeMode", "Crossfade Mode",      xfModes, 0));
+        p.push_back(std::make_unique<juce::AudioParameterChoice>("xfadeDir",  "Crossfade Direction", xfDirs,  0));
+        p.push_back(std::make_unique<juce::AudioParameterInt>   ("xfadeBal",  "Crossfade Balance",   0, 127,  64));
+        p.push_back(std::make_unique<juce::AudioParameterInt>   ("xfadeAmt",  "Crossfade Amount",    0, 255, 128));
+        p.push_back(std::make_unique<juce::AudioParameterInt>   ("xswPoint",  "Cross-Switch Point",  0, 127,  64));
     }
 
     return { p.begin(), p.end() };
@@ -364,6 +373,11 @@ void UltraProteusAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer, 
 
     up94::VoiceParams vp;
     vp.layerMix   = loadF("layerMix");
+    vp.xfadeMode  = static_cast<int>(loadF("xfadeMode"));
+    vp.xfadeDir   = static_cast<int>(loadF("xfadeDir"));
+    vp.xfadeBal   = loadF("xfadeBal");
+    vp.xfadeAmt   = loadF("xfadeAmt");
+    vp.xswPoint   = loadF("xswPoint");
     vp.drive      = loadF("drive");
     vp.lfo1RateHz = loadF("lfo1Rate");
     vp.lfo2RateHz = loadF("lfo2Rate");
