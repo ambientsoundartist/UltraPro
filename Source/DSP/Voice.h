@@ -20,7 +20,23 @@ struct LayerParams {
     bool filterReverse = false; // Note-On: flips Morph, FreqTrk, and Transform 2
     EnvelopeParams ampEnv{};    // Independent Alternate Volume AHDSR (0..99)
     SamplePlayParams sample{};  // Start, Loop, Reverse, Transpose, Pan
+    int portRate = 0;           // 0 = Off, 1..127 = Portamento glide rate (higher = slower)
+    int portShape = 0;          // 0 = Lin, 1..8 = Ex1..Ex8 convex exponential
 };
+
+inline float portamentoShapeCurve(float u, int shape) noexcept {
+    u = std::clamp(u, 0.0f, 1.0f);
+    if (shape <= 0) return u;
+    const float k = 0.65f * static_cast<float>(std::clamp(shape, 1, 8));
+    const float denom = 1.0f - std::exp(-k);
+    return (denom > 1e-6f) ? ((1.0f - std::exp(-k * u)) / denom) : u;
+}
+
+inline double portamentoDurationSec(int rate) noexcept {
+    if (rate <= 0) return 0.0;
+    const double t = static_cast<double>(std::clamp(rate, 1, 127) - 1) / 126.0;
+    return 0.005 * std::pow(700.0, t); // 5 ms (rate 1) .. 3.5 s (rate 127)
+}
 
 struct VoiceParams {
     LayerParams primary{};
@@ -95,7 +111,7 @@ public:
         }
     }
 
-    void noteOn(int midiNote, float vel01, const VoiceParams& vp, const GlobalMidiState& midi = {}) noexcept {
+    void noteOn(int midiNote, float vel01, const VoiceParams& vp, const GlobalMidiState& midi = {}, int portFromNote = -1) noexcept {
         active = true;
         note = midiNote;
         velocity = vel01;
@@ -106,6 +122,31 @@ public:
         const uint32_t seedBase = static_cast<uint32_t>(midiNote * 7919 + static_cast<int>(vel01 * 127.0f) * 131 + noteCounter++);
         lfo1Gen.noteOn(p1, seedBase ^ 0xA5A5A5A5u);
         lfo2Gen.noteOn(p2, seedBase ^ 0x5A5A5A5Au);
+
+        // v0.9.6 Portamento glide setup (per layer, works with or without Solo Mode)
+        const double priDur = portamentoDurationSec(vp.primary.portRate);
+        if (portFromNote >= 0 && portFromNote != midiNote && priDur > 0.0 && !vp.primary.sample.nonTranspose) {
+            priPortStartOffset = static_cast<float>(portFromNote - midiNote);
+            priPortDur = static_cast<float>(priDur);
+            priPortElapsed = 0.0f;
+            priPortShape = vp.primary.portShape;
+        } else {
+            priPortStartOffset = 0.0f;
+            priPortDur = 0.0f;
+            priPortElapsed = 0.0f;
+        }
+
+        const double secDur = portamentoDurationSec(vp.secondary.portRate);
+        if (portFromNote >= 0 && portFromNote != midiNote && secDur > 0.0 && !vp.secondary.sample.nonTranspose) {
+            secPortStartOffset = static_cast<float>(portFromNote - midiNote);
+            secPortDur = static_cast<float>(secDur);
+            secPortElapsed = 0.0f;
+            secPortShape = vp.secondary.portShape;
+        } else {
+            secPortStartOffset = 0.0f;
+            secPortDur = 0.0f;
+            secPortElapsed = 0.0f;
+        }
 
         priDoubleActive = (vp.primary.sample.doubleDetune > 0);
         const float priDetuneCents = priDoubleActive ? static_cast<float>(vp.primary.sample.doubleDetune) * 1.5f : 0.0f;
@@ -273,8 +314,23 @@ public:
 
         auto sumR = [&](RealtimeDest d) { return (mm != nullptr) ? mm->sumRealtime(d, preLfo) : 0.0f; };
 
-        const float priPitch = midi.pitchBend * 2.0f + latchedPriPitch + sumR(RealtimeDest::PriPitch) * 12.0f;
-        const float secPitch = midi.pitchBend * 2.0f + latchedSecPitch + sumR(RealtimeDest::SecPitch) * 12.0f;
+        float priPortOff = 0.0f;
+        if (priPortDur > 0.0f && priPortElapsed < priPortDur) {
+            const float u = priPortElapsed / priPortDur;
+            priPortOff = priPortStartOffset * (1.0f - portamentoShapeCurve(u, priPortShape));
+            priPortElapsed += static_cast<float>(1.0 / std::max(8000.0, sr));
+            if (priPortElapsed >= priPortDur) priPortStartOffset = 0.0f;
+        }
+        float secPortOff = 0.0f;
+        if (secPortDur > 0.0f && secPortElapsed < secPortDur) {
+            const float u = secPortElapsed / secPortDur;
+            secPortOff = secPortStartOffset * (1.0f - portamentoShapeCurve(u, secPortShape));
+            secPortElapsed += static_cast<float>(1.0 / std::max(8000.0, sr));
+            if (secPortElapsed >= secPortDur) secPortStartOffset = 0.0f;
+        }
+
+        const float priPitch = priPortOff + midi.pitchBend * 2.0f + latchedPriPitch + sumR(RealtimeDest::PriPitch) * 12.0f;
+        const float secPitch = secPortOff + midi.pitchBend * 2.0f + latchedSecPitch + sumR(RealtimeDest::SecPitch) * 12.0f;
 
         // STRICT HARDWARE RULE: Only Morph is modulated continuously in real time.
         const float priMorphMod = sumR(RealtimeDest::PriMorph);
@@ -338,6 +394,10 @@ private:
     float latchedPriPitch = 0.0f;
     float latchedSecPitch = 0.0f;
     float latchedLayerMixOffset = 0.0f;
+
+    float priPortStartOffset = 0.0f, priPortDur = 0.0f, priPortElapsed = 0.0f;
+    float secPortStartOffset = 0.0f, secPortDur = 0.0f, secPortElapsed = 0.0f;
+    int   priPortShape = 0, secPortShape = 0;
 
     SampleOscillator priOsc;
     SampleOscillator priOsc2;

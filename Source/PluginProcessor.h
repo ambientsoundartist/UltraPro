@@ -103,6 +103,12 @@ private:
     std::array<up94::Voice, kMaxVoices> voices{};
     int nextVoiceIndex = 0;
     up94::GlobalMidiState midiState{};
+    // v0.9.6 Polyphonic Portamento chord note history (Mono .. Poly 5 keys)
+    std::array<int, 5> prevChordNotes { -1, -1, -1, -1, -1 };
+    std::array<int, 5> currChordNotes { -1, -1, -1, -1, -1 };
+    int heldKeysCount = 0;
+    int chordNoteIdx = 0;
+    int lastMonoNote = -1;
     ScopeTelemetry telemetry{};
     up94::DualEffects dualFX;
     PresetManager presetManager;

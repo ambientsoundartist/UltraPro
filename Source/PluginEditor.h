@@ -69,7 +69,7 @@ private:
     FaceplateContent content;
     LiveScopes liveScopes;
 
-    int activeTab = 0; // 0=LAYERS, 1=CORDS, 2=FGs, 3=SCOPES, 4=FX, 5=PRESETS, 6=LFOs, 7=SMP
+    int activeTab = 0; // 0=LAYERS, 1=MATRIX, 2=FGs, 3=SCOPES, 4=FX, 5=PRESETS, 6=LFOs, 7=SAMPLES, 8=VOICE
     int activeFG = 0;  // 0 = FG1, 1 = FG2
 
     juce::TextButton tabLayersBtn { "LAYERS" };
@@ -80,6 +80,7 @@ private:
     juce::TextButton tabPresetsBtn { "PRESETS" };
     juce::TextButton tabLFOsBtn    { "LFOs" };
     juce::TextButton tabSamplesBtn { "SMP" };
+    juce::TextButton tabVoiceBtn   { "VOICE" };
 
     juce::TextButton fg1Btn { "FG 1" };
     juce::TextButton fg2Btn { "FG 2" };
@@ -108,6 +109,10 @@ private:
         juce::ToggleButton nonTransBtn { "NON-TRANS" };
     };
     SampleCtrlWidgets priSmp, secSmp;
+
+    // v0.9.6 VOICE tab: Portamento (Rate, Shape, Mode)
+    juce::Slider   priPortRate, secPortRate;
+    juce::ComboBox priPortShapeBox, secPortShapeBox, portModeBox;
 
     void loadSelectedPreset();
     void saveCurrentPreset();

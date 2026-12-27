@@ -30,6 +30,7 @@ UltraProteusAudioProcessorEditor::UltraProteusAudioProcessorEditor(UltraProteusA
     content.addAndMakeVisible(tabPresetsBtn);
     content.addAndMakeVisible(tabLFOsBtn);
     content.addAndMakeVisible(tabSamplesBtn);
+    content.addAndMakeVisible(tabVoiceBtn);
     content.addChildComponent(liveScopes);
     tabLayersBtn.onClick = [this] { activeTab = 0; updateTabVisibility(); content.repaint(); };
     tabCordsBtn.onClick  = [this] { activeTab = 1; updateTabVisibility(); content.repaint(); };
@@ -39,6 +40,7 @@ UltraProteusAudioProcessorEditor::UltraProteusAudioProcessorEditor(UltraProteusA
     tabPresetsBtn.onClick = [this] { activeTab = 5; refreshPresetList(); updateTabVisibility(); content.repaint(); };
     tabLFOsBtn.onClick    = [this] { activeTab = 6; updateTabVisibility(); content.repaint(); };
     tabSamplesBtn.onClick = [this] { activeTab = 7; updateTabVisibility(); content.repaint(); };
+    tabVoiceBtn.onClick   = [this] { activeTab = 8; updateTabVisibility(); content.repaint(); };
 
     content.addChildComponent(fg1Btn);
     content.addChildComponent(fg2Btn);
@@ -187,17 +189,53 @@ UltraProteusAudioProcessorEditor::UltraProteusAudioProcessorEditor(UltraProteusA
     };
     setupSmp(priSmp, "pri");
     setupSmp(secSmp, "sec");
+
+    // Setup v0.9.6 VOICE tab: Portamento
+    auto mkPortKnob = [this, &apvts](juce::Slider& s, const juce::String& id) {
+        s.setSliderStyle(juce::Slider::RotaryHorizontalVerticalDrag);
+        s.setTextBoxStyle(juce::Slider::TextBoxBelow, false, 58, 16);
+        s.textFromValueFunction = [](double v) {
+            const int iv = static_cast<int>(std::round(v));
+            return iv <= 0 ? juce::String("Off") : juce::String(iv).paddedLeft('0', 3);
+        };
+        content.addChildComponent(s);
+        sliderAtts.push_back(std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment>(apvts, id, s));
+        s.updateText();
+    };
+    mkPortKnob(priPortRate, "priPortRate");
+    mkPortKnob(secPortRate, "secPortRate");
+
+    juce::StringArray pShapes { "Lin", "Ex1", "Ex2", "Ex3", "Ex4", "Ex5", "Ex6", "Ex7", "Ex8" };
+    for (int i = 0; i < pShapes.size(); ++i) {
+        priPortShapeBox.addItem(pShapes[i], i + 1);
+        secPortShapeBox.addItem(pShapes[i], i + 1);
+    }
+    juce::StringArray pModes { "Mono (1 key)", "Poly 2 keys", "Poly 3 keys", "Poly 4 keys", "Poly 5 keys" };
+    for (int i = 0; i < pModes.size(); ++i)
+        portModeBox.addItem(pModes[i], i + 1);
+
+    content.addChildComponent(priPortShapeBox);
+    content.addChildComponent(secPortShapeBox);
+    content.addChildComponent(portModeBox);
+    comboAtts.push_back(std::make_unique<juce::AudioProcessorValueTreeState::ComboBoxAttachment>(apvts, "priPortShape", priPortShapeBox));
+    comboAtts.push_back(std::make_unique<juce::AudioProcessorValueTreeState::ComboBoxAttachment>(apvts, "secPortShape", secPortShapeBox));
+    comboAtts.push_back(std::make_unique<juce::AudioProcessorValueTreeState::ComboBoxAttachment>(apvts, "portMode",     portModeBox));
+    priPortShapeBox.onChange = [this] { content.repaint(); };
+    secPortShapeBox.onChange = [this] { content.repaint(); };
+
     updateTabVisibility();
 
     // Lay out all child widgets at fixed base coordinates inside `content`
-    tabLayersBtn.setBounds(28, 70, 56, 22);
-    tabLFOsBtn.setBounds(88, 70, 44, 22);
-    tabFGBtn.setBounds(136, 70, 40, 22);
-    tabSamplesBtn.setBounds(180, 70, 66, 22);
-    tabCordsBtn.setBounds(250, 70, 58, 22);
-    tabFXBtn.setBounds(312, 70, 36, 22);
-    tabScopesBtn.setBounds(352, 70, 58, 22);
-    tabPresetsBtn.setBounds(414, 70, 62, 22);
+    tabLayersBtn.setBounds (28,  70, 52, 22);
+    tabVoiceBtn.setBounds  (83,  70, 48, 22);
+    tabLFOsBtn.setBounds   (134, 70, 38, 22);
+    tabFGBtn.setBounds     (175, 70, 32, 22);
+    tabSamplesBtn.setBounds(210, 70, 60, 22);
+    tabCordsBtn.setBounds  (273, 70, 52, 22);
+    tabFXBtn.setBounds     (328, 70, 30, 22);
+    tabScopesBtn.setBounds (361, 70, 52, 22);
+    tabPresetsBtn.setBounds(416, 70, 58, 22);
+    tabVoiceBtn.setButtonText("VOICE");
     tabLFOsBtn.setButtonText("LFOs");
     tabFGBtn.setButtonText("FGs");
     tabSamplesBtn.setButtonText("SAMPLES");
@@ -205,6 +243,13 @@ UltraProteusAudioProcessorEditor::UltraProteusAudioProcessorEditor(UltraProteusA
     tabFXBtn.setButtonText("FX");
     tabScopesBtn.setButtonText("SCOPES");
     tabPresetsBtn.setButtonText("PRESETS");
+
+    // VOICE tab layout (Portamento)
+    priPortRate.setBounds    (46,  188, 92, 92);
+    priPortShapeBox.setBounds(152, 198, 108, 28);
+    secPortRate.setBounds    (340, 188, 92, 92);
+    secPortShapeBox.setBounds(446, 198, 108, 28);
+    portModeBox.setBounds    (640, 198, 210, 28);
 
     // SMP tab layout (Primary top card, Secondary bottom card)
     auto laySmp = [](SampleCtrlWidgets& sw, int yTop) {
@@ -466,6 +511,12 @@ void UltraProteusAudioProcessorEditor::updateTabVisibility() {
     const bool showPresets = (activeTab == 5);
     const bool showLFOs    = (activeTab == 6);
     const bool showSmp     = (activeTab == 7);
+    const bool showVoice   = (activeTab == 8);
+    priPortRate.setVisible(showVoice);
+    secPortRate.setVisible(showVoice);
+    priPortShapeBox.setVisible(showVoice);
+    secPortShapeBox.setVisible(showVoice);
+    portModeBox.setVisible(showVoice);
     auto setSmpVis = [](SampleCtrlWidgets& sw, bool v) {
         sw.start.setVisible(v); sw.trans.setVisible(v); sw.coarse.setVisible(v);
         sw.fine.setVisible(v);  sw.dblDet.setVisible(v); sw.pan.setVisible(v);
@@ -544,6 +595,7 @@ void UltraProteusAudioProcessorEditor::updateTabVisibility() {
     styleTab(tabPresetsBtn, showPresets);
     styleTab(tabLFOsBtn,    showLFOs);
     styleTab(tabSamplesBtn, showSmp);
+    styleTab(tabVoiceBtn,   showVoice);
     styleTab(fg1Btn, activeFG == 0);
     styleTab(fg2Btn, activeFG == 1);
 }
@@ -566,12 +618,12 @@ void UltraProteusAudioProcessorEditor::paintFaceplate(juce::Graphics& g) {
     g.drawText("Pro", 98, 20, 62, 32, juce::Justification::centredLeft);
     g.setColour(juce::Colour(0xff9aa1aa));
     g.setFont(juce::FontOptions(9.5f, juce::Font::bold));
-    g.drawText("Z-PLANE v0.9.5  //  OPEN SOURCE", 28, 50, 180, 12, juce::Justification::centredLeft);
+    g.drawText("Z-PLANE v0.9.6  //  OPEN SOURCE", 28, 50, 180, 12, juce::Justification::centredLeft);
 
     // 3. Authentic Recessed 16x2 Backlit Lime-Green LCD in Center of Header
     const int priIdx = static_cast<int>(processor.getAPVTS().getRawParameterValue("priCube")->load());
     const auto* priCube = processor.getCubeLibrary().getCube(priIdx);
-    const juce::String line1 = juce::String("C01 ") + (activeTab == 0 ? "DUAL LAYER  " : (activeTab == 1 ? "MOD-MATRIX  " : (activeTab == 2 ? (activeFG == 0 ? "FUNC GEN 1  " : "FUNC GEN 2  ") : (activeTab == 3 ? "LIVE SCOPES " : (activeTab == 4 ? "DUAL FX A/B " : (activeTab == 5 ? "PRESETS     " : (activeTab == 6 ? "LFO ENGINE  " : "SAMPLE CTRL ")))))));
+    const juce::String line1 = juce::String("C01 ") + (activeTab == 0 ? "DUAL LAYER  " : (activeTab == 1 ? "MOD-MATRIX  " : (activeTab == 2 ? (activeFG == 0 ? "FUNC GEN 1  " : "FUNC GEN 2  ") : (activeTab == 3 ? "LIVE SCOPES " : (activeTab == 4 ? "DUAL FX A/B " : (activeTab == 5 ? "PRESETS     " : (activeTab == 6 ? "LFO ENGINE  " : (activeTab == 7 ? "SAMPLE CTRL " : "VOICE / PORT"))))))));
     const juce::String activePName = processor.getPresetManager().getCurrentPresetName();
     const juce::String line2 = activePName.isNotEmpty()
         ? activePName
@@ -867,6 +919,101 @@ void UltraProteusAudioProcessorEditor::paintFaceplate(juce::Graphics& g) {
         g.setFont(juce::FontOptions(10.5f));
         g.drawText("TIP:  Load the same WAV on both layers, pan Primary left (-0.7) & Secondary right (+0.7), offset Secondary Start* slightly, or flip Reverse for huge stereo pads!",
                    36, 514, 828, 24, juce::Justification::centred);
+    } else if (activeTab == 8) {
+        // VOICE tab: Portamento (Rate, Shape with live curve plot, Mode) + future Voice expansion card
+        drawPanel(20.0f, 110.0f, 860.0f, 232.0f);
+        g.setColour(juce::Colour(0xff76f51b));
+        g.fillRect(38, 126, 4, 16);
+        g.setColour(juce::Colour(0xffeef1f4));
+        g.setFont(juce::FontOptions(13.0f, juce::Font::bold));
+        g.drawText("PORTAMENTO (GLIDE)   //   RATE, SHAPE & MODE", 50, 122, 460, 22, juce::Justification::centredLeft);
+
+        auto drawPortCurve = [&](int x, int y, int w, int h, int shape, juce::Colour col) {
+            g.setColour(juce::Colour(0xff0b120d));
+            g.fillRoundedRectangle(static_cast<float>(x), static_cast<float>(y), static_cast<float>(w), static_cast<float>(h), 4.0f);
+            g.setColour(juce::Colour(0x33ffffff));
+            g.drawRoundedRectangle(static_cast<float>(x), static_cast<float>(y), static_cast<float>(w), static_cast<float>(h), 4.0f, 1.0f);
+            g.setColour(juce::Colour(0x2276f51b));
+            g.drawLine(static_cast<float>(x + 8), static_cast<float>(y + h - 8), static_cast<float>(x + w - 8), static_cast<float>(y + 8), 1.0f);
+
+            juce::Path path;
+            const int innerW = w - 16;
+            const int innerH = h - 16;
+            for (int i = 0; i <= 40; ++i) {
+                const float u = static_cast<float>(i) / 40.0f;
+                const float cy = up94::portamentoShapeCurve(u, shape);
+                const float px = static_cast<float>(x + 8) + u * static_cast<float>(innerW);
+                const float py = static_cast<float>(y + h - 8) - cy * static_cast<float>(innerH);
+                if (i == 0) path.startNewSubPath(px, py);
+                else        path.lineTo(px, py);
+            }
+            g.setColour(col.withAlpha(0.28f));
+            g.strokePath(path, juce::PathStrokeType(4.0f));
+            g.setColour(col);
+            g.strokePath(path, juce::PathStrokeType(1.8f));
+            g.setColour(juce::Colour(0xffcfd4da));
+            g.setFont(juce::FontOptions(9.0f, juce::Font::bold));
+            const juce::String lbl = (shape <= 0) ? "Lin" : ("Ex" + juce::String(shape));
+            g.drawText(lbl, x + 6, y + 3, 36, 12, juce::Justification::centredLeft);
+        };
+
+        // Section dividers
+        g.setColour(juce::Colour(0x22ffffff));
+        g.fillRect(310, 154, 1, 168);
+        g.fillRect(604, 154, 1, 168);
+
+        // Primary Portamento
+        g.setColour(juce::Colour(0xff76f51b));
+        g.setFont(juce::FontOptions(11.0f, juce::Font::bold));
+        g.drawText("PRIMARY LAYER", 46, 156, 200, 16, juce::Justification::centredLeft);
+        g.setColour(juce::Colour(0xffd4d9df));
+        g.setFont(juce::FontOptions(9.5f, juce::Font::bold));
+        g.drawText("RATE (Off..127)", 46, 174, 92, 14, juce::Justification::centred);
+        g.drawText("SHAPE",           152, 174, 108, 14, juce::Justification::centred);
+        const int priShp = juce::jmax(0, priPortShapeBox.getSelectedItemIndex());
+        drawPortCurve(152, 238, 108, 72, priShp, juce::Colour(0xff76f51b));
+        g.setColour(juce::Colour(0xff8c939c));
+        g.setFont(juce::FontOptions(9.0f));
+        g.drawText("Higher = slower glide", 38, 286, 108, 14, juce::Justification::centred);
+
+        // Secondary Portamento
+        g.setColour(juce::Colour(0xff5cc9f5));
+        g.setFont(juce::FontOptions(11.0f, juce::Font::bold));
+        g.drawText("SECONDARY LAYER", 340, 156, 200, 16, juce::Justification::centredLeft);
+        g.setColour(juce::Colour(0xffd4d9df));
+        g.setFont(juce::FontOptions(9.5f, juce::Font::bold));
+        g.drawText("RATE (Off..127)", 340, 174, 92, 14, juce::Justification::centred);
+        g.drawText("SHAPE",           446, 174, 108, 14, juce::Justification::centred);
+        const int secShp = juce::jmax(0, secPortShapeBox.getSelectedItemIndex());
+        drawPortCurve(446, 238, 108, 72, secShp, juce::Colour(0xff5cc9f5));
+        g.setColour(juce::Colour(0xff8c939c));
+        g.setFont(juce::FontOptions(9.0f));
+        g.drawText("Higher = slower glide", 332, 286, 108, 14, juce::Justification::centred);
+
+        // Portamento Mode
+        g.setColour(juce::Colour(0xffd4d9df));
+        g.setFont(juce::FontOptions(11.0f, juce::Font::bold));
+        g.drawText("PORTAMENTO MODE", 640, 156, 210, 16, juce::Justification::centredLeft);
+        g.setColour(juce::Colour(0xff9aa1aa));
+        g.setFont(juce::FontOptions(10.0f));
+        g.drawFittedText("Sets how many simultaneous notes glide from the previous note or chord (Mono to Poly 5 keys). Works in and out of Solo Mode.",
+                         640, 240, 210, 68, juce::Justification::topLeft, 5);
+
+        // Reserved Voice Expansion Panel
+        drawPanel(20.0f, 358.0f, 860.0f, 198.0f);
+        g.setColour(juce::Colour(0xff5cc9f5));
+        g.fillRect(38, 376, 4, 16);
+        g.setColour(juce::Colour(0xffeef1f4));
+        g.setFont(juce::FontOptions(12.5f, juce::Font::bold));
+        g.drawText("VOICE & PERFORMANCE SLOTS  //  READY FOR EXPANSION", 50, 372, 520, 22, juce::Justification::centredLeft);
+        g.setColour(juce::Colour(0xff8c939c));
+        g.setFont(juce::FontOptions(11.0f));
+        g.drawText("This tab is reserved for upcoming UltraProteus voice parameters (Solo Mode, Pitch Bend Range, Key/Vel Zones & Crossfade, and more).",
+                   38, 434, 824, 24, juce::Justification::centred);
+        g.setColour(juce::Colour(0xff6b727c));
+        g.setFont(juce::FontOptions(10.0f));
+        g.drawText("TIP:  Try Poly 3 keys with Ex4 or Ex8 on pads—chords glide up quickly and settle smoothly into each target note!",
+                   38, 466, 824, 22, juce::Justification::centred);
     }
 
     g.setColour(juce::Colour(0xff8c939c));

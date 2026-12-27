@@ -193,6 +193,17 @@ juce::AudioProcessorValueTreeState::ParameterLayout UltraProteusAudioProcessor::
         addSmp("sec");
     }
 
+    // v0.9.6 Voice tab: Portamento (Rate Off..127, Shape Lin/Ex1..Ex8, Mode Mono..Poly 5)
+    {
+        juce::StringArray portShapes { "Lin", "Ex1", "Ex2", "Ex3", "Ex4", "Ex5", "Ex6", "Ex7", "Ex8" };
+        juce::StringArray portModes  { "Mono (1 key)", "Poly 2 keys", "Poly 3 keys", "Poly 4 keys", "Poly 5 keys" };
+        p.push_back(std::make_unique<juce::AudioParameterInt>   ("priPortRate",  "Pri Portamento Rate",  0, 127, 0));
+        p.push_back(std::make_unique<juce::AudioParameterInt>   ("secPortRate",  "Sec Portamento Rate",  0, 127, 0));
+        p.push_back(std::make_unique<juce::AudioParameterChoice>("priPortShape", "Pri Portamento Shape", portShapes, 0));
+        p.push_back(std::make_unique<juce::AudioParameterChoice>("secPortShape", "Sec Portamento Shape", portShapes, 0));
+        p.push_back(std::make_unique<juce::AudioParameterChoice>("portMode",     "Portamento Mode",      portModes,  0));
+    }
+
     return { p.begin(), p.end() };
 }
 
@@ -374,6 +385,8 @@ void UltraProteusAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer, 
     vp.primary.ampEnv        = { 0.0f, loadF("priA"), loadF("priH"), loadF("priD"), loadF("priS"), loadF("priR"), 1.0f };
     vp.primary.sample        = { loadF("priStart"), loadF("priLoop") > 0.5f, loadF("priSmpRev") > 0.5f, loadF("priTrans"), loadF("priPan"),
                                  loadF("priNonTrans") > 0.5f, loadF("priCoarse"), loadF("priFine"), static_cast<int>(loadF("priDblDet")) };
+    vp.primary.portRate      = static_cast<int>(loadF("priPortRate"));
+    vp.primary.portShape     = static_cast<int>(loadF("priPortShape"));
 
     vp.secondary.cubeIndex     = static_cast<int>(loadF("secCube"));
     vp.secondary.cube          = cubeLibrary.getCube(vp.secondary.cubeIndex);
@@ -386,16 +399,38 @@ void UltraProteusAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer, 
     vp.secondary.ampEnv        = { 0.0f, loadF("secA"), loadF("secH"), loadF("secD"), loadF("secS"), loadF("secR"), 1.0f };
     vp.secondary.sample        = { loadF("secStart"), loadF("secLoop") > 0.5f, loadF("secSmpRev") > 0.5f, loadF("secTrans"), loadF("secPan"),
                                  loadF("secNonTrans") > 0.5f, loadF("secCoarse"), loadF("secFine"), static_cast<int>(loadF("secDblDet")) };
+    vp.secondary.portRate      = static_cast<int>(loadF("secPortRate"));
+    vp.secondary.portShape     = static_cast<int>(loadF("secPortShape"));
 
     vp.auxEnv = { loadF("auxDelay"), loadF("auxA"), loadF("auxH"), loadF("auxD"), loadF("auxS"), loadF("auxR"), loadF("auxAmt") };
+
+    const int portMaxKeys = static_cast<int>(loadF("portMode")) + 1; // 1 = Mono .. 5 = Poly 5 keys
 
     for (const auto meta : midiMessages) {
         const auto m = meta.getMessage();
         if (m.isNoteOn()) {
+            if (heldKeysCount == 0 && chordNoteIdx > 0) {
+                prevChordNotes = currChordNotes;
+                currChordNotes.fill(-1);
+                chordNoteIdx = 0;
+            }
+            int portFrom = -1;
+            if (portMaxKeys == 1) {
+                portFrom = lastMonoNote;
+            } else if (chordNoteIdx < portMaxKeys && prevChordNotes[chordNoteIdx] >= 0) {
+                portFrom = prevChordNotes[chordNoteIdx];
+            }
+            if (chordNoteIdx < 5)
+                currChordNotes[chordNoteIdx] = m.getNoteNumber();
+            chordNoteIdx++;
+            heldKeysCount++;
+            lastMonoNote = m.getNoteNumber();
+
             auto& v = voices[nextVoiceIndex];
             nextVoiceIndex = (nextVoiceIndex + 1) % kMaxVoices;
-            v.noteOn(m.getNoteNumber(), m.getFloatVelocity(), vp, midiState);
+            v.noteOn(m.getNoteNumber(), m.getFloatVelocity(), vp, midiState, portFrom);
         } else if (m.isNoteOff()) {
+            if (heldKeysCount > 0) heldKeysCount--;
             for (auto& v : voices) {
                 if (v.isActive() && v.getNote() == m.getNoteNumber()) v.noteOff();
             }
