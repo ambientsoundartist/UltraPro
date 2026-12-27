@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.22)
-project(UltraProteusVST3 VERSION 0.9.9 LANGUAGES C CXX)
+project(UltraProteusVST3 VERSION 0.9.10 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
