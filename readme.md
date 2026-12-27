@@ -1,4 +1,4 @@
-# UltraPro v1.0.0 — Clean-Room Z-Plane Filter Synthesizer (VST3)
+# UltraPro v1.0.0 Z-Plane Filter Synthesizer (VST3)
 
 **Crafted in collaboration by Audio Artisan × Gemini**
 
