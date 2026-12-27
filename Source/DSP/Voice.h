@@ -38,6 +38,38 @@ inline double portamentoDurationSec(int rate) noexcept {
     return 0.005 * std::pow(700.0, t); // 5 ms (rate 1) .. 3.5 s (rate 127)
 }
 
+// v0.9.12 UltraProteus Velocity Curves (Preset Menu, matching manual graphs):
+// 0 = Off (linear), 1 = Global (linear default),
+// 2 = Curve 1 (deep exp), 3 = Curve 2 (mod exp),
+// 4 = Curve 3 (S-curve), 5 = Curve 4 (boosted, hits 127 around vel 105)
+inline float applyVelocityCurve(float vel01, int curveIdx) noexcept {
+    const float v = std::clamp(vel01, 0.0f, 1.0f);
+    switch (curveIdx) {
+        case 2: // Curve 1: soft low end, steep above ~80/127
+            return std::pow(v, 2.55f);
+        case 3: // Curve 2: moderate exponential
+            return std::pow(v, 1.90f);
+        case 4: { // Curve 3: S-curve (quick rise, flat mid, steep top)
+            const float a = std::clamp(v * 2.0f, 0.0f, 1.0f);
+            if (v < 0.5f) {
+                return 0.54f * (1.0f - std::pow(1.0f - a, 2.2f));
+            }
+            const float b = (v - 0.5f) * 2.0f;
+            return 0.54f + 0.46f * (0.36f * b + 0.64f * b * b * b);
+        }
+        case 5: { // Curve 4: reaches max at ~105/127 (0.827) with subtle mid dip
+            const float x = v / 0.827f;
+            if (x >= 1.0f) return 1.0f;
+            const float dip = -0.06f * std::sin(6.2831853f * x);
+            return std::clamp(x + dip, 0.0f, 1.0f);
+        }
+        case 0: // Off
+        case 1: // Global (linear default)
+        default:
+            return v;
+    }
+}
+
 struct VoiceParams {
     LayerParams primary{};
     LayerParams secondary{};
@@ -51,6 +83,21 @@ struct VoiceParams {
     float xfadeBal = 64.0f;     // 0..127 (64 = equal volume at 0 mod)
     float xfadeAmt = 128.0f;    // 0..255 (larger = wider/gentler fade)
     float xswPoint = 64.0f;     // 0..127 (64 = E3) Note-On threshold for X-Switch
+    // v0.9.12 Controllers & Expression (Preset Menu)
+    float pitchBendRangeSt = 2.0f; // 0..12 semitones (Global resolves to 2.0f)
+    float pressureScale = 1.0f;    // -128..+127 / 127.0f (scales Mono & Poly Pressure pre-cord)
+    bool fsSustainPri = false;
+    bool fsSustainSec = false;
+    bool fsAltEnvPri  = false;
+    bool fsAltEnvSec  = false;
+    bool fsAltRelPri  = false;
+    bool fsAltRelSec  = false;
+    bool fsXSwitchActive = false;
+    bool fsXSwitchControlled = false;
+    bool fsPortGatePri = false;
+    bool fsPortGateSec = false;
+    bool fsPortAllowPri = true;
+    bool fsPortAllowSec = true;
     float lfo1RateHz = 1.6f;
     float lfo2RateHz = 0.7f;
     LFOParams lfo1{};
@@ -129,6 +176,9 @@ public:
 
     void noteOn(int midiNote, float vel01, const VoiceParams& vp, const GlobalMidiState& midi = {}, int portFromNote = -1) noexcept {
         polyPressure = 0.0f;
+        priSustainHeld = false;
+        secSustainHeld = false;
+        keyHeld = true;
         active = true;
         note = midiNote;
         velocity = vel01;
@@ -190,9 +240,11 @@ public:
             latchedXSwitchMix = 0.0f;
         }
 
-        // v0.9.6/v0.9.8 Portamento glide setup (supports Note-On Port Rate modulation)
+        // v0.9.6/v0.9.8/v0.9.12 Portamento glide setup (Note-On Port Rate mod + Footswitch gate)
         const float bothPortN = sumN(NoteOnDest::PortRate);
-        const int priPortR = std::clamp(vp.primary.portRate + static_cast<int>((bothPortN + sumN(NoteOnDest::PriPortRate)) * 127.0f), 0, 127);
+        const int priPortR = vp.fsPortAllowPri
+            ? std::clamp(vp.primary.portRate + static_cast<int>((bothPortN + sumN(NoteOnDest::PriPortRate)) * 127.0f), 0, 127)
+            : 0;
         const double priDur = portamentoDurationSec(priPortR);
         if (portFromNote >= 0 && portFromNote != midiNote && priDur > 0.0 && !vp.primary.sample.nonTranspose) {
             priPortStartOffset = static_cast<float>(portFromNote - midiNote);
@@ -205,7 +257,9 @@ public:
             priPortElapsed = 0.0f;
         }
 
-        const int secPortR = std::clamp(vp.secondary.portRate + static_cast<int>((bothPortN + sumN(NoteOnDest::SecPortRate)) * 127.0f), 0, 127);
+        const int secPortR = vp.fsPortAllowSec
+            ? std::clamp(vp.secondary.portRate + static_cast<int>((bothPortN + sumN(NoteOnDest::SecPortRate)) * 127.0f), 0, 127)
+            : 0;
         const double secDur = portamentoDurationSec(secPortR);
         if (portFromNote >= 0 && portFromNote != midiNote && secDur > 0.0 && !vp.secondary.sample.nonTranspose) {
             secPortStartOffset = static_cast<float>(portFromNote - midiNote);
@@ -283,15 +337,17 @@ public:
         const float bothRelN = sumN(NoteOnDest::Release) * 99.0f;
 
         EnvelopeParams priE = vp.primary.ampEnv;
+        if (vp.fsAltEnvPri) { priE.sustain = 99.0f; priE.attack = std::min(priE.attack, 12.0f); }
         priE.attack  = std::clamp(priE.attack  + bothAtkN + sumN(NoteOnDest::PriAttack)  * 99.0f, 0.0f, 99.0f);
         priE.decay   = std::clamp(priE.decay   + bothDecN + sumN(NoteOnDest::PriDecay)   * 99.0f, 0.0f, 99.0f);
-        priE.release = std::clamp(priE.release + bothRelN + sumN(NoteOnDest::PriRelease) * 99.0f, 0.0f, 99.0f);
+        priE.release = std::clamp(priE.release + (vp.fsAltRelPri ? 45.0f : 0.0f) + bothRelN + sumN(NoteOnDest::PriRelease) * 99.0f, 0.0f, 99.0f);
         priEnv.noteOn(priE);
 
         EnvelopeParams secE = vp.secondary.ampEnv;
+        if (vp.fsAltEnvSec) { secE.sustain = 99.0f; secE.attack = std::min(secE.attack, 12.0f); }
         secE.attack  = std::clamp(secE.attack  + bothAtkN + sumN(NoteOnDest::SecAttack)  * 99.0f, 0.0f, 99.0f);
         secE.decay   = std::clamp(secE.decay   + bothDecN + sumN(NoteOnDest::SecDecay)   * 99.0f, 0.0f, 99.0f);
-        secE.release = std::clamp(secE.release + bothRelN + sumN(NoteOnDest::SecRelease) * 99.0f, 0.0f, 99.0f);
+        secE.release = std::clamp(secE.release + (vp.fsAltRelSec ? 45.0f : 0.0f) + bothRelN + sumN(NoteOnDest::SecRelease) * 99.0f, 0.0f, 99.0f);
         secEnv.noteOn(secE);
 
         EnvelopeParams auxE = vp.auxEnv;
@@ -309,12 +365,28 @@ public:
         fg2.noteOn(midiNote, static_cast<int>(vel01 * 127.0f));
     }
 
-    void noteOff() noexcept {
-        priEnv.noteOff();
-        secEnv.noteOff();
-        auxEnv.noteOff();
-        fg1.noteOff();
-        fg2.noteOff();
+    void noteOff(bool holdPri = false, bool holdSec = false) noexcept {
+        keyHeld = false;
+        if (holdPri) priSustainHeld = true;
+        else { priSustainHeld = false; priEnv.noteOff(); }
+        if (holdSec) secSustainHeld = true;
+        else { secSustainHeld = false; secEnv.noteOff(); }
+        if (!priSustainHeld && !secSustainHeld) {
+            auxEnv.noteOff();
+            fg1.noteOff();
+            fg2.noteOff();
+        }
+    }
+
+    void updateSustainRelease(bool holdPri, bool holdSec) noexcept {
+        if (!active || keyHeld) return;
+        if (priSustainHeld && !holdPri) { priSustainHeld = false; priEnv.noteOff(); }
+        if (secSustainHeld && !holdSec) { secSustainHeld = false; secEnv.noteOff(); }
+        if (!priSustainHeld && !secSustainHeld) {
+            auxEnv.noteOff();
+            fg1.noteOff();
+            fg2.noteOff();
+        }
     }
 
     bool isActive() const noexcept { return active; }
@@ -372,7 +444,7 @@ public:
         ModSourcesState preLfo;
         preLfo.modWheel = midi.modWheel;
         preLfo.aftertouch = midi.aftertouch;
-        preLfo.polyPressure = polyPressure;
+        preLfo.polyPressure = polyPressure * vp.pressureScale;
         preLfo.pitchWheel = midi.pitchBend;
         preLfo.midiA = midi.midiA;
         preLfo.midiB = midi.midiB;
@@ -440,8 +512,8 @@ public:
         }
 
         const float bothPitchR = sumR(RealtimeDest::Pitch);
-        const float priPitch = priPortOff + midi.pitchBend * 2.0f + latchedPriPitch + (bothPitchR + sumR(RealtimeDest::PriPitch)) * 12.0f;
-        const float secPitch = secPortOff + midi.pitchBend * 2.0f + latchedSecPitch + (bothPitchR + sumR(RealtimeDest::SecPitch)) * 12.0f;
+        const float priPitch = priPortOff + midi.pitchBend * vp.pitchBendRangeSt + latchedPriPitch + (bothPitchR + sumR(RealtimeDest::PriPitch)) * 12.0f;
+        const float secPitch = secPortOff + midi.pitchBend * vp.pitchBendRangeSt + latchedSecPitch + (bothPitchR + sumR(RealtimeDest::SecPitch)) * 12.0f;
 
         // STRICT HARDWARE RULE: Only Morph is modulated continuously in real time.
         const float bothMorphR  = sumR(RealtimeDest::Morph);
@@ -457,8 +529,10 @@ public:
             float pos = std::clamp(bal + mod * (0.5f / amt), 0.0f, 1.0f);
             mix = (vp.xfadeDir == 1) ? (1.0f - pos) : pos;
         } else if (vp.xfadeMode == 2) {
-            // X-Switch: strictly latched at Note-On (realtime controllers ignored per manual)
-            mix = latchedXSwitchMix;
+            // X-Switch: strictly latched at Note-On (or switched via Footswitch Control)
+            mix = vp.fsXSwitchControlled ? (vp.fsXSwitchActive ? 1.0f : 0.0f) : latchedXSwitchMix;
+        } else if (vp.fsXSwitchControlled) {
+            mix = vp.fsXSwitchActive ? 1.0f : 0.0f;
         }
         const float ampMod = std::clamp(1.0f + sumR(RealtimeDest::AmpVolume), 0.0f, 2.0f);
 
@@ -546,6 +620,9 @@ private:
     float latchedLfo2AmtN = 0.0f, latchedLfo2RateN = 0.0f;
     float latchedFg1AmtN = 0.0f, latchedFg2AmtN = 0.0f, latchedAuxAmtN = 0.0f;
     float polyPressure = 0.0f;
+    bool keyHeld = false;
+    bool priSustainHeld = false;
+    bool secSustainHeld = false;
 
     float priPortStartOffset = 0.0f, priPortDur = 0.0f, priPortElapsed = 0.0f;
     float secPortStartOffset = 0.0f, secPortDur = 0.0f, secPortElapsed = 0.0f;

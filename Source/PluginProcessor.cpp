@@ -211,6 +211,27 @@ juce::AudioProcessorValueTreeState::ParameterLayout UltraProteusAudioProcessor::
         p.push_back(std::make_unique<juce::AudioParameterInt>   ("xfadeBal",  "Crossfade Balance",   0, 127,  64));
         p.push_back(std::make_unique<juce::AudioParameterInt>   ("xfadeAmt",  "Crossfade Amount",    0, 255, 128));
         p.push_back(std::make_unique<juce::AudioParameterInt>   ("xswPoint",  "Cross-Switch Point",  0, 127,  64));
+
+        // v0.9.12 Controllers & Expression (Preset Menu)
+        p.push_back(std::make_unique<juce::AudioParameterInt>("pbRange",  "Pitch Bend Range", -1, 12, 2)); // -1 = Global (+/-2 st)
+        p.push_back(std::make_unique<juce::AudioParameterInt>("pressAmt", "Pressure Amount",  -128, 127, 127));
+        p.push_back(std::make_unique<juce::AudioParameterInt>("midiAAmt", "MIDI A Amount",    -128, 127, 127));
+        p.push_back(std::make_unique<juce::AudioParameterInt>("midiBAmt", "MIDI B Amount",    -128, 127, 127));
+        p.push_back(std::make_unique<juce::AudioParameterInt>("midiCAmt", "MIDI C Amount",    -128, 127, 127));
+        p.push_back(std::make_unique<juce::AudioParameterInt>("midiDAmt", "MIDI D Amount",    -128, 127, 127));
+        juce::StringArray fsDests {
+            "Off",
+            "Sustain (Both)", "Sustain (Pri)", "Sustain (Sec)",
+            "Alt Vol Env (Both)", "Alt Vol Env (Pri)", "Alt Vol Env (Sec)",
+            "Alt Vol Rel (Both)", "Alt Vol Rel (Pri)", "Alt Vol Rel (Sec)",
+            "Cross-Switch",
+            "Portamento (Both)", "Portamento (Pri)", "Portamento (Sec)"
+        };
+        p.push_back(std::make_unique<juce::AudioParameterChoice>("fs1Dest", "Footswitch 1 Dest", fsDests, 1));
+        p.push_back(std::make_unique<juce::AudioParameterChoice>("fs2Dest", "Footswitch 2 Dest", fsDests, 0));
+        p.push_back(std::make_unique<juce::AudioParameterChoice>("fs3Dest", "Footswitch 3 Dest", fsDests, 0));
+        juce::StringArray velCurves { "Off", "Global", "Curve 1", "Curve 2", "Curve 3", "Curve 4" };
+        p.push_back(std::make_unique<juce::AudioParameterChoice>("velCurve", "Velocity Curve", velCurves, 0));
     }
 
     return { p.begin(), p.end() };
@@ -428,6 +449,63 @@ void UltraProteusAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer, 
 
     vp.auxEnv = { loadF("auxDelay"), loadF("auxA"), loadF("auxH"), loadF("auxD"), loadF("auxS"), loadF("auxR"), loadF("auxAmt") };
 
+    // v0.9.12 Controllers & Expression scaling + Footswitch Control routing
+    const int pbRaw = static_cast<int>(loadF("pbRange"));
+    vp.pitchBendRangeSt = (pbRaw < 0) ? 2.0f : static_cast<float>(pbRaw);
+    const float pressScale = loadF("pressAmt") / 127.0f;
+    vp.pressureScale = pressScale;
+    const float mAScale = loadF("midiAAmt") / 127.0f;
+    const float mBScale = loadF("midiBAmt") / 127.0f;
+    const float mCScale = loadF("midiCAmt") / 127.0f;
+    const float mDScale = loadF("midiDAmt") / 127.0f;
+    const int velCurveIdx = static_cast<int>(loadF("velCurve"));
+    const int fsDests[3] = {
+        static_cast<int>(loadF("fs1Dest")),
+        static_cast<int>(loadF("fs2Dest")),
+        static_cast<int>(loadF("fs3Dest"))
+    };
+
+    auto evalFootswitches = [&]() {
+        const bool fsOn[3] = { midiState.footsw1, midiState.footsw2, midiState.footsw3 };
+        vp.fsSustainPri = vp.fsSustainSec = false;
+        vp.fsAltEnvPri  = vp.fsAltEnvSec  = false;
+        vp.fsAltRelPri  = vp.fsAltRelSec  = false;
+        vp.fsXSwitchActive = false;
+        vp.fsXSwitchControlled = false;
+        vp.fsPortGatePri = vp.fsPortGateSec = false;
+        bool portOnPri = false, portOnSec = false;
+        for (int i = 0; i < 3; ++i) {
+            const int d = fsDests[i];
+            const bool on = fsOn[i];
+            if (d == 1)      { vp.fsSustainPri |= on; vp.fsSustainSec |= on; }
+            else if (d == 2) { vp.fsSustainPri |= on; }
+            else if (d == 3) { vp.fsSustainSec |= on; }
+            else if (d == 4) { vp.fsAltEnvPri  |= on; vp.fsAltEnvSec  |= on; }
+            else if (d == 5) { vp.fsAltEnvPri  |= on; }
+            else if (d == 6) { vp.fsAltEnvSec  |= on; }
+            else if (d == 7) { vp.fsAltRelPri  |= on; vp.fsAltRelSec  |= on; }
+            else if (d == 8) { vp.fsAltRelPri  |= on; }
+            else if (d == 9) { vp.fsAltRelSec  |= on; }
+            else if (d == 10){ vp.fsXSwitchControlled = true; vp.fsXSwitchActive |= on; }
+            else if (d == 11){ vp.fsPortGatePri = vp.fsPortGateSec = true; portOnPri |= on; portOnSec |= on; }
+            else if (d == 12){ vp.fsPortGatePri = true; portOnPri |= on; }
+            else if (d == 13){ vp.fsPortGateSec = true; portOnSec |= on; }
+        }
+        vp.fsPortAllowPri = vp.fsPortGatePri ? portOnPri : true;
+        vp.fsPortAllowSec = vp.fsPortGateSec ? portOnSec : true;
+    };
+
+    auto makeScaledMidi = [&]() {
+        up94::GlobalMidiState sm = midiState;
+        sm.aftertouch = midiState.aftertouch * pressScale;
+        sm.midiA = midiState.midiA * mAScale;
+        sm.midiB = midiState.midiB * mBScale;
+        sm.midiC = midiState.midiC * mCScale;
+        sm.midiD = midiState.midiD * mDScale;
+        return sm;
+    };
+
+    evalFootswitches();
     const int portMaxKeys = static_cast<int>(loadF("portMode")) + 1; // 1 = Mono .. 5 = Poly 5 keys
 
     for (const auto meta : midiMessages) {
@@ -450,13 +528,15 @@ void UltraProteusAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer, 
             heldKeysCount++;
             lastMonoNote = m.getNoteNumber();
 
+            const float curvedVel = up94::applyVelocityCurve(m.getFloatVelocity(), velCurveIdx);
             auto& v = voices[nextVoiceIndex];
             nextVoiceIndex = (nextVoiceIndex + 1) % kMaxVoices;
-            v.noteOn(m.getNoteNumber(), m.getFloatVelocity(), vp, midiState, portFrom);
+            v.noteOn(m.getNoteNumber(), curvedVel, vp, makeScaledMidi(), portFrom);
         } else if (m.isNoteOff()) {
             if (heldKeysCount > 0) heldKeysCount--;
             for (auto& v : voices) {
-                if (v.isActive() && v.getNote() == m.getNoteNumber()) v.noteOff();
+                if (v.isActive() && v.getNote() == m.getNoteNumber())
+                    v.noteOff(vp.fsSustainPri, vp.fsSustainSec);
             }
         } else if (m.isController()) {
             const int cc = m.getControllerNumber();
@@ -466,9 +546,14 @@ void UltraProteusAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer, 
             else if (cc == 2) midiState.midiB = val;
             else if (cc == 3) midiState.midiC = val;
             else if (cc == 4) midiState.midiD = val;
-            else if (cc == 64) midiState.footsw1 = raw >= 64;
-            else if (cc == 65) midiState.footsw2 = raw >= 64;
-            else if (cc == 66) midiState.footsw3 = raw >= 64;
+            else if (cc == 64 || cc == 65 || cc == 66) {
+                if (cc == 64) midiState.footsw1 = raw >= 64;
+                if (cc == 65) midiState.footsw2 = raw >= 64;
+                if (cc == 66) midiState.footsw3 = raw >= 64;
+                evalFootswitches();
+                for (auto& v : voices)
+                    v.updateSustainRelease(vp.fsSustainPri, vp.fsSustainSec);
+            }
         } else if (m.isAftertouch()) {
             const int targetNote = m.getNoteNumber();
             const float pp = m.getAfterTouchValue() / 127.0f;
@@ -481,6 +566,8 @@ void UltraProteusAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer, 
             midiState.pitchBend = (m.getPitchWheelValue() - 8192) / 8192.0f;
         }
     }
+
+    const up94::GlobalMidiState scaledMidi = makeScaledMidi();
 
     const int   fxAType  = static_cast<int>(loadF("fxAType"));
     const float fxAMix   = loadF("fxAMix");
@@ -502,7 +589,7 @@ void UltraProteusAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer, 
         for (auto& v : voices) {
             if (v.isActive()) {
                 float vL = 0.0f, vR = 0.0f;
-                v.processSampleStereo(vL, vR, vp, midiState);
+                v.processSampleStereo(vL, vR, vp, scaledMidi);
                 outL += vL;
                 outR += vR;
             }

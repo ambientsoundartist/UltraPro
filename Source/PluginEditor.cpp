@@ -31,6 +31,7 @@ UltraProteusAudioProcessorEditor::UltraProteusAudioProcessorEditor(UltraProteusA
     content.addAndMakeVisible(tabLFOsBtn);
     content.addAndMakeVisible(tabSamplesBtn);
     content.addAndMakeVisible(tabVoiceBtn);
+    content.addAndMakeVisible(tabCtrlBtn);
     content.addChildComponent(liveScopes);
     tabLayersBtn.onClick = [this] { activeTab = 0; updateTabVisibility(); content.repaint(); };
     tabCordsBtn.onClick  = [this] { activeTab = 1; updateTabVisibility(); content.repaint(); };
@@ -41,6 +42,7 @@ UltraProteusAudioProcessorEditor::UltraProteusAudioProcessorEditor(UltraProteusA
     tabLFOsBtn.onClick    = [this] { activeTab = 6; updateTabVisibility(); content.repaint(); };
     tabSamplesBtn.onClick = [this] { activeTab = 7; updateTabVisibility(); content.repaint(); };
     tabVoiceBtn.onClick   = [this] { activeTab = 8; updateTabVisibility(); content.repaint(); };
+    tabCtrlBtn.onClick    = [this] { activeTab = 9; updateTabVisibility(); content.repaint(); };
 
     content.addChildComponent(fg1Btn);
     content.addChildComponent(fg2Btn);
@@ -260,19 +262,82 @@ UltraProteusAudioProcessorEditor::UltraProteusAudioProcessorEditor(UltraProteusA
     mkXfKnob(xfadeAmt, "xfadeAmt");
     mkXfKnob(xswPoint, "xswPoint", true);
 
+    // Setup v0.9.12 CTRL tab: Pitch Bend, Pressure, MIDI A-D Amounts, Footswitches, Velocity Curve
+    auto mkCtrlKnob = [this, &apvts](juce::Slider& s, const juce::String& id, bool isPB = false) {
+        s.setSliderStyle(juce::Slider::RotaryHorizontalVerticalDrag);
+        s.setTextBoxStyle(juce::Slider::TextBoxBelow, false, 64, 16);
+        s.setColour(juce::Slider::textBoxTextColourId, juce::Colour(0xffe8eef2));
+        s.setColour(juce::Slider::textBoxOutlineColourId, juce::Colour(0x44ffffff));
+        content.addChildComponent(s);
+        sliderAtts.push_back(std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment>(apvts, id, s));
+        // Assign textFromValueFunction AFTER SliderAttachment so it is not overwritten
+        if (isPB) {
+            s.textFromValueFunction = [](double v) {
+                const int iv = juce::roundToInt(v);
+                return (iv < 0) ? juce::String("Global") : juce::String("+/-") + juce::String(iv) + " st";
+            };
+        } else {
+            s.textFromValueFunction = [](double v) {
+                const int iv = juce::roundToInt(v);
+                return (iv > 0 ? "+" : "") + juce::String(iv);
+            };
+        }
+        s.updateText();
+    };
+    mkCtrlKnob(pbRangeKnob,  "pbRange",  true);
+    mkCtrlKnob(pressAmtKnob, "pressAmt", false);
+    mkCtrlKnob(midiAAmtKnob, "midiAAmt", false);
+    mkCtrlKnob(midiBAmtKnob, "midiBAmt", false);
+    mkCtrlKnob(midiCAmtKnob, "midiCAmt", false);
+    mkCtrlKnob(midiDAmtKnob, "midiDAmt", false);
+
+    auto setupFsBox = [this, &apvts](juce::ComboBox& b, const juce::String& id) {
+        b.addItem("Off", 1);
+        b.addItem("Sustain (Both)", 2);
+        b.addItem("Sustain (Pri)", 3);
+        b.addItem("Sustain (Sec)", 4);
+        b.addItem("Alt Vol Env (Both)", 5);
+        b.addItem("Alt Vol Env (Pri)", 6);
+        b.addItem("Alt Vol Env (Sec)", 7);
+        b.addItem("Alt Vol Rel (Both)", 8);
+        b.addItem("Alt Vol Rel (Pri)", 9);
+        b.addItem("Alt Vol Rel (Sec)", 10);
+        b.addItem("Cross-Switch", 11);
+        b.addItem("Portamento (Both)", 12);
+        b.addItem("Portamento (Pri)", 13);
+        b.addItem("Portamento (Sec)", 14);
+        content.addChildComponent(b);
+        comboAtts.push_back(std::make_unique<juce::AudioProcessorValueTreeState::ComboBoxAttachment>(apvts, id, b));
+    };
+    setupFsBox(fs1DestBox, "fs1Dest");
+    setupFsBox(fs2DestBox, "fs2Dest");
+    setupFsBox(fs3DestBox, "fs3Dest");
+
+    velCurveBox.addItem("Off", 1);
+    velCurveBox.addItem("Global", 2);
+    velCurveBox.addItem("Curve 1", 3);
+    velCurveBox.addItem("Curve 2", 4);
+    velCurveBox.addItem("Curve 3", 5);
+    velCurveBox.addItem("Curve 4", 6);
+    content.addChildComponent(velCurveBox);
+    comboAtts.push_back(std::make_unique<juce::AudioProcessorValueTreeState::ComboBoxAttachment>(apvts, "velCurve", velCurveBox));
+    velCurveBox.onChange = [this] { content.repaint(); };
+
     updateTabVisibility();
 
     // Lay out all child widgets at fixed base coordinates inside `content`
     tabLayersBtn.setBounds (28,  70, 52, 22);
     tabVoiceBtn.setBounds  (83,  70, 48, 22);
-    tabLFOsBtn.setBounds   (134, 70, 38, 22);
-    tabFGBtn.setBounds     (175, 70, 32, 22);
-    tabSamplesBtn.setBounds(210, 70, 60, 22);
-    tabCordsBtn.setBounds  (273, 70, 52, 22);
-    tabFXBtn.setBounds     (328, 70, 30, 22);
-    tabScopesBtn.setBounds (361, 70, 52, 22);
-    tabPresetsBtn.setBounds(416, 70, 58, 22);
+    tabCtrlBtn.setBounds   (134, 70, 42, 22);
+    tabLFOsBtn.setBounds   (179, 70, 38, 22);
+    tabFGBtn.setBounds     (220, 70, 32, 22);
+    tabSamplesBtn.setBounds(255, 70, 60, 22);
+    tabCordsBtn.setBounds  (318, 70, 52, 22);
+    tabFXBtn.setBounds     (373, 70, 30, 22);
+    tabScopesBtn.setBounds (406, 70, 52, 22);
+    tabPresetsBtn.setBounds(461, 70, 58, 22);
     tabVoiceBtn.setButtonText("VOICE");
+    tabCtrlBtn.setButtonText("CTRL");
     tabLFOsBtn.setButtonText("LFOs");
     tabFGBtn.setButtonText("FGs");
     tabSamplesBtn.setButtonText("SAMPLES");
@@ -280,6 +345,20 @@ UltraProteusAudioProcessorEditor::UltraProteusAudioProcessorEditor(UltraProteusA
     tabFXBtn.setButtonText("FX");
     tabScopesBtn.setButtonText("SCOPES");
     tabPresetsBtn.setButtonText("PRESETS");
+
+    // CTRL tab layout (Expression & Pre-Mod Scalers + Footswitch Control & Velocity Curve)
+    pbRangeKnob.setBounds (56,  188, 92, 92);
+    pressAmtKnob.setBounds(196, 188, 92, 92);
+    midiAAmtKnob.setBounds(376, 188, 90, 90);
+    midiBAmtKnob.setBounds(496, 188, 90, 90);
+    midiCAmtKnob.setBounds(616, 188, 90, 90);
+    midiDAmtKnob.setBounds(736, 188, 90, 90);
+
+    fs1DestBox.setBounds (136, 408, 210, 26);
+    fs2DestBox.setBounds (136, 446, 210, 26);
+    fs3DestBox.setBounds (136, 484, 210, 26);
+
+    velCurveBox.setBounds(438, 408, 128, 26);
 
     // VOICE tab layout (Portamento + Crossfade / Cross-Switch)
     priPortRate.setBounds    (46,  188, 92, 92);
@@ -555,6 +634,17 @@ void UltraProteusAudioProcessorEditor::updateTabVisibility() {
     const bool showLFOs    = (activeTab == 6);
     const bool showSmp     = (activeTab == 7);
     const bool showVoice   = (activeTab == 8);
+    const bool showCtrl    = (activeTab == 9);
+    pbRangeKnob.setVisible(showCtrl);
+    pressAmtKnob.setVisible(showCtrl);
+    midiAAmtKnob.setVisible(showCtrl);
+    midiBAmtKnob.setVisible(showCtrl);
+    midiCAmtKnob.setVisible(showCtrl);
+    midiDAmtKnob.setVisible(showCtrl);
+    fs1DestBox.setVisible(showCtrl);
+    fs2DestBox.setVisible(showCtrl);
+    fs3DestBox.setVisible(showCtrl);
+    velCurveBox.setVisible(showCtrl);
     priPortRate.setVisible(showVoice);
     secPortRate.setVisible(showVoice);
     priPortShapeBox.setVisible(showVoice);
@@ -644,6 +734,7 @@ void UltraProteusAudioProcessorEditor::updateTabVisibility() {
     styleTab(tabLFOsBtn,    showLFOs);
     styleTab(tabSamplesBtn, showSmp);
     styleTab(tabVoiceBtn,   showVoice);
+    styleTab(tabCtrlBtn,    showCtrl);
     styleTab(fg1Btn, activeFG == 0);
     styleTab(fg2Btn, activeFG == 1);
 }
@@ -666,12 +757,12 @@ void UltraProteusAudioProcessorEditor::paintFaceplate(juce::Graphics& g) {
     g.drawText("Pro", 98, 20, 62, 32, juce::Justification::centredLeft);
     g.setColour(juce::Colour(0xff9aa1aa));
     g.setFont(juce::FontOptions(9.5f, juce::Font::bold));
-    g.drawText("Z-PLANE v0.9.11  //  OPEN SOURCE", 28, 50, 180, 12, juce::Justification::centredLeft);
+    g.drawText("Z-PLANE v0.9.12  //  OPEN SOURCE", 28, 50, 180, 12, juce::Justification::centredLeft);
 
     // 3. Authentic Recessed 16x2 Backlit Lime-Green LCD in Center of Header
     const int priIdx = static_cast<int>(processor.getAPVTS().getRawParameterValue("priCube")->load());
     const auto* priCube = processor.getCubeLibrary().getCube(priIdx);
-    const juce::String line1 = juce::String("C01 ") + (activeTab == 0 ? "DUAL LAYER  " : (activeTab == 1 ? "MOD-MATRIX  " : (activeTab == 2 ? (activeFG == 0 ? "FUNC GEN 1  " : "FUNC GEN 2  ") : (activeTab == 3 ? "LIVE SCOPES " : (activeTab == 4 ? "DUAL FX A/B " : (activeTab == 5 ? "PRESETS     " : (activeTab == 6 ? "LFO ENGINE  " : (activeTab == 7 ? "SAMPLE CTRL " : "VOICE / PORT"))))))));
+    const juce::String line1 = juce::String("C01 ") + (activeTab == 0 ? "DUAL LAYER  " : (activeTab == 1 ? "MOD-MATRIX  " : (activeTab == 2 ? (activeFG == 0 ? "FUNC GEN 1  " : "FUNC GEN 2  ") : (activeTab == 3 ? "LIVE SCOPES " : (activeTab == 4 ? "DUAL FX A/B " : (activeTab == 5 ? "PRESETS     " : (activeTab == 6 ? "LFO ENGINE  " : (activeTab == 7 ? "SAMPLE CTRL " : (activeTab == 8 ? "VOICE / PORT" : "CONTROLLERS ")))))))));
     const juce::String activePName = processor.getPresetManager().getCurrentPresetName();
     const juce::String line2 = activePName.isNotEmpty()
         ? activePName
@@ -1142,6 +1233,100 @@ void UltraProteusAudioProcessorEditor::paintFaceplate(juce::Graphics& g) {
         g.setFont(juce::FontOptions(9.5f));
         g.drawText("TIP:  Assign Key, Velocity, or ModWhl -> Crossfade in MATRIX.  X-Switch latches at Note-On using XSWITCH PT (064 = E3).  Portamento Poly 3 + Ex4/Ex8 glides chords smoothly!",
                    36, 524, 828, 18, juce::Justification::centred);
+    } else if (activeTab == 9) {
+        // CTRL tab: Expression & Pre-Modulation Scalers + Footswitch Control & Velocity Curve
+        drawPanel(20.0f, 110.0f, 860.0f, 224.0f);
+        g.setColour(juce::Colour(0xff76f51b));
+        g.fillRect(38, 126, 4, 16);
+        g.setColour(juce::Colour(0xffeef1f4));
+        g.setFont(juce::FontOptions(12.5f, juce::Font::bold));
+        g.drawText("EXPRESSION & PRE-MODULATION SCALERS   //   PRESET MENU", 50, 122, 560, 22, juce::Justification::centredLeft);
+
+        // Dividers
+        g.setColour(juce::Colour(0x28ffffff));
+        g.drawVerticalLine(334, 156.0f, 314.0f);
+
+        g.setColour(juce::Colour(0xff76f51b));
+        g.setFont(juce::FontOptions(10.0f, juce::Font::bold));
+        g.drawText("PITCH BEND RANGE", 38, 160, 128, 14, juce::Justification::centred);
+        g.drawText("PRESSURE AMT",    178, 160, 128, 14, juce::Justification::centred);
+        g.setColour(juce::Colour(0xff9aa1aa));
+        g.setFont(juce::FontOptions(9.0f));
+        g.drawText("Global (+/-2) or 0..12 st", 34, 288, 136, 14, juce::Justification::centred);
+        g.drawText("Mono & Poly (-128..+127)",  172, 288, 140, 14, juce::Justification::centred);
+
+        g.setColour(juce::Colour(0xff5cc9f5));
+        g.setFont(juce::FontOptions(10.0f, juce::Font::bold));
+        g.drawText("MIDI CONTROLLER AMOUNT (PRE-MOD-MATRIX, -128..+127)", 376, 156, 450, 14, juce::Justification::centredLeft);
+        g.setColour(juce::Colour(0xffd4d9df));
+        g.setFont(juce::FontOptions(9.5f, juce::Font::bold));
+        g.drawText("MIDI A (CC1)", 376, 173, 90, 12, juce::Justification::centred);
+        g.drawText("MIDI B (CC2)", 496, 173, 90, 12, juce::Justification::centred);
+        g.drawText("MIDI C (CC3)", 616, 173, 90, 12, juce::Justification::centred);
+        g.drawText("MIDI D (CC4)", 736, 173, 90, 12, juce::Justification::centred);
+
+        // Bottom Card: Footswitch Control & Velocity Curve
+        drawPanel(20.0f, 350.0f, 860.0f, 206.0f);
+        g.setColour(juce::Colour(0xff5cc9f5));
+        g.fillRect(38, 368, 4, 16);
+        g.setColour(juce::Colour(0xffeef1f4));
+        g.setFont(juce::FontOptions(12.5f, juce::Font::bold));
+        g.drawText("FOOTSWITCH CONTROL & VELOCITY CURVE", 50, 364, 520, 22, juce::Justification::centredLeft);
+
+        g.setColour(juce::Colour(0x28ffffff));
+        g.drawVerticalLine(398, 398.0f, 528.0f);
+
+        g.setColour(juce::Colour(0xffd4d9df));
+        g.setFont(juce::FontOptions(10.0f, juce::Font::bold));
+        g.drawText("FS 1 (CC64)", 46, 414, 86, 14, juce::Justification::centredLeft);
+        g.drawText("FS 2 (CC65)", 46, 452, 86, 14, juce::Justification::centredLeft);
+        g.drawText("FS 3 (CC66)", 46, 490, 86, 14, juce::Justification::centredLeft);
+
+        g.drawText("CURVE", 438, 392, 128, 12, juce::Justification::centredLeft);
+        g.setColour(juce::Colour(0xff9aa1aa));
+        g.setFont(juce::FontOptions(9.5f));
+        g.drawFittedText("Shapes incoming MIDI Note-On velocity before envelopes and mod matrix.", 438, 446, 128, 56, juce::Justification::topLeft, 4);
+
+        // Live Velocity Curve phosphor plot (matching manual graphs)
+        const int vx = 594, vy = 398, vw = 252, vh = 122;
+        g.setColour(juce::Colour(0xff0b120d));
+        g.fillRoundedRectangle(static_cast<float>(vx), static_cast<float>(vy), static_cast<float>(vw), static_cast<float>(vh), 4.0f);
+        g.setColour(juce::Colour(0x33ffffff));
+        g.drawRoundedRectangle(static_cast<float>(vx), static_cast<float>(vy), static_cast<float>(vw), static_cast<float>(vh), 4.0f, 1.0f);
+
+        const float pad = 12.0f;
+        const float px0 = vx + pad, py0 = vy + pad, pw = vw - 2.0f * pad, ph = vh - 2.0f * pad;
+        g.setColour(juce::Colour(0x1effffff));
+        for (int i = 1; i < 4; ++i) {
+            const float gxLine = px0 + pw * (i / 4.0f);
+            const float gyLine = py0 + ph * (i / 4.0f);
+            g.drawVerticalLine(static_cast<int>(gxLine), py0, py0 + ph);
+            g.drawHorizontalLine(static_cast<int>(gyLine), px0, px0 + pw);
+        }
+        // Subtle linear reference diagonal
+        g.setColour(juce::Colour(0x3376f51b));
+        g.drawLine(px0, py0 + ph, px0 + pw, py0, 1.0f);
+
+        const int vcIdx = juce::jmax(0, velCurveBox.getSelectedItemIndex());
+        juce::Path vcPath;
+        for (int i = 0; i <= 64; ++i) {
+            const float u = i / 64.0f;
+            const float y = up94::applyVelocityCurve(u, vcIdx);
+            const float x = px0 + u * pw;
+            const float py = py0 + (1.0f - y) * ph;
+            if (i == 0) vcPath.startNewSubPath(x, py);
+            else vcPath.lineTo(x, py);
+        }
+        g.setColour(juce::Colour(0xff76f51b));
+        g.strokePath(vcPath, juce::PathStrokeType(2.2f));
+        g.setColour(juce::Colour(0xff84fa22));
+        g.setFont(juce::FontOptions(9.5f, juce::Font::bold));
+        g.drawText(velCurveBox.getText(), vx + 10, vy + 4, 80, 14, juce::Justification::centredLeft);
+
+        g.setColour(juce::Colour(0xff8c939c));
+        g.setFont(juce::FontOptions(9.5f));
+        g.drawText("TIP:  Negative Pressure/MIDI amounts invert controllers before reaching the Matrix.  Assign FS1-3 to Sustain, Alt Env/Rel, Cross-Switch, or Portamento gate!",
+                   36, 528, 828, 18, juce::Justification::centred);
     }
 
     g.setColour(juce::Colour(0xff8c939c));

@@ -81,6 +81,7 @@ private:
     juce::TextButton tabLFOsBtn    { "LFOs" };
     juce::TextButton tabSamplesBtn { "SMP" };
     juce::TextButton tabVoiceBtn   { "VOICE" };
+    juce::TextButton tabCtrlBtn    { "CTRL" };
 
     juce::TextButton fg1Btn { "FG 1" };
     juce::TextButton fg2Btn { "FG 2" };
@@ -117,6 +118,12 @@ private:
     // v0.9.7 VOICE tab: Crossfade / Cross-Switch
     juce::ComboBox xfadeModeBox, xfadeDirBox;
     juce::Slider   xfadeBal, xfadeAmt, xswPoint;
+
+    // v0.9.12 CTRL tab: Controllers & Expression
+    juce::Slider   pbRangeKnob, pressAmtKnob;
+    juce::Slider   midiAAmtKnob, midiBAmtKnob, midiCAmtKnob, midiDAmtKnob;
+    juce::ComboBox fs1DestBox, fs2DestBox, fs3DestBox;
+    juce::ComboBox velCurveBox;
 
     void loadSelectedPreset();
     void saveCurrentPreset();
