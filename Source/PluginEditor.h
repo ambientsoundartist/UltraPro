@@ -86,6 +86,7 @@ private:
     juce::TextButton fg1Btn { "FG 1" };
     juce::TextButton fg2Btn { "FG 2" };
 
+    juce::Image collabBadge;
     juce::Slider mixSlider, driveSlider, lfo1Slider, lfo2Slider, gainSlider;
 
     LayerWidgets pri, sec;

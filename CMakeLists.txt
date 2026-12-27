@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.22)
-project(UltraProteusVST3 VERSION 0.9.13 LANGUAGES C CXX)
+project(UltraProteusVST3 VERSION 1.0.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -31,6 +31,12 @@ juce_add_plugin(UltraProteusVST3
     FORMATS VST3 Standalone
     PRODUCT_NAME "UltraProteus Z-Plane"
 )
+
+juce_add_binary_data(UltraProAssets
+    SOURCES
+        Source/Assets/collab_badge.png
+)
+set_target_properties(UltraProAssets PROPERTIES POSITION_INDEPENDENT_CODE TRUE)
 
 target_sources(UltraProteusVST3
     PRIVATE
@@ -64,6 +70,7 @@ target_compile_definitions(UltraProteusVST3
 
 target_link_libraries(UltraProteusVST3
     PRIVATE
+        UltraProAssets
         juce::juce_audio_utils
         juce::juce_dsp
     PUBLIC

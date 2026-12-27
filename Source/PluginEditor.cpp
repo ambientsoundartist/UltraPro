@@ -1,9 +1,11 @@
 #include "PluginEditor.h"
+#include "BinaryData.h"
 
 UltraProteusAudioProcessorEditor::UltraProteusAudioProcessorEditor(UltraProteusAudioProcessor& p)
     : AudioProcessorEditor(&p), processor(p), content(*this), liveScopes(p) {
     setLookAndFeel(&ultraLookAndFeel);
     content.setLookAndFeel(&ultraLookAndFeel);
+    collabBadge = juce::ImageCache::getFromMemory(BinaryData::collab_badge_png, BinaryData::collab_badge_pngSize);
     content.setSize(kBaseWidth, kBaseHeight);
     addAndMakeVisible(content);
 
@@ -757,7 +759,7 @@ void UltraProteusAudioProcessorEditor::paintFaceplate(juce::Graphics& g) {
     g.drawText("Pro", 98, 20, 62, 32, juce::Justification::centredLeft);
     g.setColour(juce::Colour(0xff9aa1aa));
     g.setFont(juce::FontOptions(9.5f, juce::Font::bold));
-    g.drawText("Z-PLANE v0.9.13  //  OPEN SOURCE", 28, 50, 180, 12, juce::Justification::centredLeft);
+    g.drawText("Z-PLANE v1.0.0  //  OPEN SOURCE", 28, 50, 180, 12, juce::Justification::centredLeft);
 
     // 3. Authentic Recessed 16x2 Backlit Lime-Green LCD in Center of Header
     const int priIdx = static_cast<int>(processor.getAPVTS().getRawParameterValue("priCube")->load());
@@ -1329,10 +1331,23 @@ void UltraProteusAudioProcessorEditor::paintFaceplate(juce::Graphics& g) {
                    36, 528, 828, 18, juce::Justification::centred);
     }
 
+    if (collabBadge.isValid()) {
+        const juce::Rectangle<float> badgeRect(20.0f, 559.0f, 132.0f, 31.0f);
+        g.saveState();
+        juce::Path clip;
+        clip.addRoundedRectangle(badgeRect, 4.0f);
+        g.reduceClipRegion(clip);
+        g.setImageResamplingQuality(juce::Graphics::highResamplingQuality);
+        g.drawImage(collabBadge, badgeRect, juce::RectanglePlacement::stretchToFit);
+        g.restoreState();
+        g.setColour(juce::Colour(0x385cc9f5));
+        g.drawRoundedRectangle(badgeRect, 4.0f, 0.8f);
+    }
+
     g.setColour(juce::Colour(0xff8c939c));
     g.setFont(juce::FontOptions(10.5f));
     g.drawText("* Latched at Note-On  |  MORPH is Realtime  |  CC1-4 = MIDI A-D  |  CC64-66 = Footsw 1-3",
-               28, 566, 826, 16, juce::Justification::centredRight);
+               170, 566, 684, 16, juce::Justification::centredRight);
 }
 
 void UltraProteusAudioProcessorEditor::layoutLayer(LayerWidgets& lw, int yTop) {
