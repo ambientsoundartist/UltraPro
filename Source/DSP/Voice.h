@@ -57,7 +57,9 @@ public:
     void prepare(double sampleRate) noexcept {
         sr = sampleRate;
         priOsc.prepare(sampleRate);
+        priOsc2.prepare(sampleRate);
         secOsc.prepare(sampleRate);
+        secOsc2.prepare(sampleRate);
         priTone.prepare(sampleRate);
         secTone.prepare(sampleRate);
         priFilter.prepare(sampleRate);
@@ -73,18 +75,24 @@ public:
 
     void setPrimarySample(const std::vector<float>* data, double sourceSampleRate = 44100.0,
                           double rootMidiNote = 60.0, const SampleLoopInfo& loop = {}) noexcept {
-        if (data != nullptr && !data->empty())
+        if (data != nullptr && !data->empty()) {
             priOsc.setSample(data, sourceSampleRate, rootMidiNote, loop);
-        else
+            priOsc2.setSample(data, sourceSampleRate, rootMidiNote, loop);
+        } else {
             priOsc.clearSample();
+            priOsc2.clearSample();
+        }
     }
 
     void setSecondarySample(const std::vector<float>* data, double sourceSampleRate = 44100.0,
                             double rootMidiNote = 60.0, const SampleLoopInfo& loop = {}) noexcept {
-        if (data != nullptr && !data->empty())
+        if (data != nullptr && !data->empty()) {
             secOsc.setSample(data, sourceSampleRate, rootMidiNote, loop);
-        else
+            secOsc2.setSample(data, sourceSampleRate, rootMidiNote, loop);
+        } else {
             secOsc.clearSample();
+            secOsc2.clearSample();
+        }
     }
 
     void noteOn(int midiNote, float vel01, const VoiceParams& vp, const GlobalMidiState& midi = {}) noexcept {
@@ -99,8 +107,17 @@ public:
         lfo1Gen.noteOn(p1, seedBase ^ 0xA5A5A5A5u);
         lfo2Gen.noteOn(p2, seedBase ^ 0x5A5A5A5Au);
 
-        priOsc.noteOn(static_cast<float>(midiNote), vp.primary.sample);
-        secOsc.noteOn(static_cast<float>(midiNote), vp.secondary.sample);
+        priDoubleActive = (vp.primary.sample.doubleDetune > 0);
+        const float priDetuneCents = priDoubleActive ? static_cast<float>(vp.primary.sample.doubleDetune) * 1.5f : 0.0f;
+        priOsc.noteOn(static_cast<float>(midiNote), vp.primary.sample, -priDetuneCents);
+        if (priDoubleActive)
+            priOsc2.noteOn(static_cast<float>(midiNote), vp.primary.sample, +priDetuneCents);
+
+        secDoubleActive = (vp.secondary.sample.doubleDetune > 0);
+        const float secDetuneCents = secDoubleActive ? static_cast<float>(vp.secondary.sample.doubleDetune) * 1.5f : 0.0f;
+        secOsc.noteOn(static_cast<float>(midiNote), vp.secondary.sample, -secDetuneCents);
+        if (secDoubleActive)
+            secOsc2.noteOn(static_cast<float>(midiNote), vp.secondary.sample, +secDetuneCents);
 
         // Build Note-On source snapshot (strictly latched for voice lifetime)
         ModSourcesState st;
@@ -275,14 +292,18 @@ public:
         priFilter.setCube(vp.primary.cube);
         priFilter.setDrive(vp.drive);
         priFilter.setMorphRealtime(priMorphEff);
-        const float out1 = priFilter.processSample(
-            priTone.processSample(priOsc.processSample(priPitch))) * env1;
+        const float raw1 = priDoubleActive
+            ? 0.70710678f * (priOsc.processSample(priPitch) + priOsc2.processSample(priPitch))
+            : priOsc.processSample(priPitch);
+        const float out1 = priFilter.processSample(priTone.processSample(raw1)) * env1;
 
         secFilter.setCube(vp.secondary.cube);
         secFilter.setDrive(vp.drive);
         secFilter.setMorphRealtime(secMorphEff);
-        const float out2 = secFilter.processSample(
-            secTone.processSample(secOsc.processSample(secPitch))) * env2;
+        const float raw2 = secDoubleActive
+            ? 0.70710678f * (secOsc.processSample(secPitch) + secOsc2.processSample(secPitch))
+            : secOsc.processSample(secPitch);
+        const float out2 = secFilter.processSample(secTone.processSample(raw2)) * env2;
 
         const float g1 = (1.0f - mix) * velocity * vp.masterGain * ampMod;
         const float g2 = mix * velocity * vp.masterGain * ampMod;
@@ -319,11 +340,15 @@ private:
     float latchedLayerMixOffset = 0.0f;
 
     SampleOscillator priOsc;
+    SampleOscillator priOsc2;
+    bool priDoubleActive = false;
     ToneLPFilter priTone;
     ZPlaneFilter priFilter;
     DAHDSREnvelope priEnv;
 
     SampleOscillator secOsc;
+    SampleOscillator secOsc2;
+    bool secDoubleActive = false;
     ToneLPFilter secTone;
     ZPlaneFilter secFilter;
     DAHDSREnvelope secEnv;

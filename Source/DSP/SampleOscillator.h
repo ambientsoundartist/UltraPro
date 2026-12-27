@@ -20,6 +20,11 @@ struct SamplePlayParams {
     bool reverse = false;          // true = play backward from end -> start
     float transposeSemitones = 0.0f; // -24 .. +24 st
     float pan = 0.0f;              // -1.0 (L) .. 0.0 (C) .. +1.0 (R)
+    // v0.9.5 UltraProteus menu additions
+    bool nonTranspose = false;     // true = keyboard does not control pitch (drones/chiffs)
+    float coarseTuneSt = 0.0f;     // -36 .. +36 semitones
+    float fineTune64 = 0.0f;       // -64 .. +64 (1/64 semitone steps, +/-1 st, ~1.56 cents/step)
+    int doubleDetune = 0;          // 0 = Off, 1..15 = Double + Detune thickening amount
 };
 
 // Pure user-loaded WAV sample playback oscillator (no built-in synth waveforms).
@@ -59,7 +64,7 @@ public:
         return userSample != nullptr && !userSample->empty();
     }
 
-    void noteOn(float midiNote, const SamplePlayParams& p = {}) noexcept {
+    void noteOn(float midiNote, const SamplePlayParams& p = {}, float extraDetuneCents = 0.0f) noexcept {
         finished = false;
         latchedReverse = p.reverse;
         latchedLoop = p.loopEnabled;
@@ -80,7 +85,13 @@ public:
         }
 
         const double srRatio = fileSr / sr;
-        sampleStep = srRatio * std::pow(2.0, (midiNote + p.transposeSemitones - sampleRootNote) / 12.0);
+        const double effectiveNote = p.nonTranspose ? sampleRootNote : static_cast<double>(midiNote);
+        const double totalSemitones = (effectiveNote - sampleRootNote)
+            + static_cast<double>(p.transposeSemitones)
+            + static_cast<double>(p.coarseTuneSt)
+            + static_cast<double>(p.fineTune64) / 64.0
+            + static_cast<double>(extraDetuneCents) / 100.0;
+        sampleStep = srRatio * std::pow(2.0, totalSemitones / 12.0);
     }
 
     float processSample(float pitchOffsetSemitones = 0.0f) noexcept {

@@ -149,7 +149,7 @@ UltraProteusAudioProcessorEditor::UltraProteusAudioProcessorEditor(UltraProteusA
     makeLFOKnob(lfo2Var,      "lfo2Var");
     makeLFOKnob(lfo2Amt,      "lfo2Amt");
 
-    // Setup v0.9.4 Per-Layer Sample Controls
+    // Setup v0.9.5 Per-Layer Sample Controls
     auto setupSmp = [this, &apvts](SampleCtrlWidgets& sw, const juce::String& pfx) {
         auto mk = [this, &apvts](juce::Slider& s, const juce::String& id) {
             s.setSliderStyle(juce::Slider::RotaryHorizontalVerticalDrag);
@@ -157,13 +157,33 @@ UltraProteusAudioProcessorEditor::UltraProteusAudioProcessorEditor(UltraProteusA
             content.addChildComponent(s);
             sliderAtts.push_back(std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment>(apvts, id, s));
         };
-        mk(sw.start, pfx + "Start");
-        mk(sw.trans, pfx + "Trans");
-        mk(sw.pan,   pfx + "Pan");
+        mk(sw.start,  pfx + "Start");
+        mk(sw.trans,  pfx + "Trans");
+        mk(sw.coarse, pfx + "Coarse");
+        mk(sw.fine,   pfx + "Fine");
+        mk(sw.dblDet, pfx + "DblDet");
+        mk(sw.pan,    pfx + "Pan");
+        sw.dblDet.textFromValueFunction = [](double v) {
+            const int iv = static_cast<int>(std::round(v));
+            return iv <= 0 ? juce::String("Off") : juce::String(iv).paddedLeft('0', 2);
+        };
+        sw.dblDet.updateText();
+        sw.coarse.textFromValueFunction = [](double v) {
+            const int iv = static_cast<int>(std::round(v));
+            return (iv >= 0 ? "+" : "-") + juce::String(std::abs(iv)).paddedLeft('0', 2);
+        };
+        sw.coarse.updateText();
+        sw.fine.textFromValueFunction = [](double v) {
+            const int iv = static_cast<int>(std::round(v));
+            return (iv >= 0 ? "+" : "-") + juce::String(std::abs(iv)).paddedLeft('0', 2);
+        };
+        sw.fine.updateText();
         content.addChildComponent(sw.loopBtn);
         content.addChildComponent(sw.revBtn);
-        buttonAtts.push_back(std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment>(apvts, pfx + "Loop",   sw.loopBtn));
-        buttonAtts.push_back(std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment>(apvts, pfx + "SmpRev", sw.revBtn));
+        content.addChildComponent(sw.nonTransBtn);
+        buttonAtts.push_back(std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment>(apvts, pfx + "Loop",     sw.loopBtn));
+        buttonAtts.push_back(std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment>(apvts, pfx + "SmpRev",   sw.revBtn));
+        buttonAtts.push_back(std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment>(apvts, pfx + "NonTrans", sw.nonTransBtn));
     };
     setupSmp(priSmp, "pri");
     setupSmp(secSmp, "sec");
@@ -188,11 +208,15 @@ UltraProteusAudioProcessorEditor::UltraProteusAudioProcessorEditor(UltraProteusA
 
     // SMP tab layout (Primary top card, Secondary bottom card)
     auto laySmp = [](SampleCtrlWidgets& sw, int yTop) {
-        sw.start.setBounds(48, yTop + 64, 96, 90);
-        sw.trans.setBounds(176, yTop + 64, 96, 90);
-        sw.pan.setBounds(304, yTop + 64, 96, 90);
-        sw.loopBtn.setBounds(456, yTop + 82, 108, 28);
-        sw.revBtn.setBounds(588, yTop + 82, 128, 28);
+        sw.start.setBounds (36,  yTop + 66, 80, 86);
+        sw.trans.setBounds (122, yTop + 66, 80, 86);
+        sw.coarse.setBounds(208, yTop + 66, 80, 86);
+        sw.fine.setBounds  (294, yTop + 66, 80, 86);
+        sw.dblDet.setBounds(380, yTop + 66, 80, 86);
+        sw.pan.setBounds   (466, yTop + 66, 80, 86);
+        sw.loopBtn.setBounds    (564, yTop + 72, 86, 26);
+        sw.revBtn.setBounds     (656, yTop + 72, 100, 26);
+        sw.nonTransBtn.setBounds(762, yTop + 72, 106, 26);
     };
     laySmp(priSmp, 110);
     laySmp(secSmp, 304);
@@ -443,8 +467,9 @@ void UltraProteusAudioProcessorEditor::updateTabVisibility() {
     const bool showLFOs    = (activeTab == 6);
     const bool showSmp     = (activeTab == 7);
     auto setSmpVis = [](SampleCtrlWidgets& sw, bool v) {
-        sw.start.setVisible(v); sw.trans.setVisible(v); sw.pan.setVisible(v);
-        sw.loopBtn.setVisible(v); sw.revBtn.setVisible(v);
+        sw.start.setVisible(v); sw.trans.setVisible(v); sw.coarse.setVisible(v);
+        sw.fine.setVisible(v);  sw.dblDet.setVisible(v); sw.pan.setVisible(v);
+        sw.loopBtn.setVisible(v); sw.revBtn.setVisible(v); sw.nonTransBtn.setVisible(v);
     };
     setSmpVis(priSmp, showSmp);
     setSmpVis(secSmp, showSmp);
@@ -541,7 +566,7 @@ void UltraProteusAudioProcessorEditor::paintFaceplate(juce::Graphics& g) {
     g.drawText("Pro", 98, 20, 62, 32, juce::Justification::centredLeft);
     g.setColour(juce::Colour(0xff9aa1aa));
     g.setFont(juce::FontOptions(9.5f, juce::Font::bold));
-    g.drawText("Z-PLANE v0.9.4  //  OPEN SOURCE", 28, 50, 180, 12, juce::Justification::centredLeft);
+    g.drawText("Z-PLANE v0.9.5  //  OPEN SOURCE", 28, 50, 180, 12, juce::Justification::centredLeft);
 
     // 3. Authentic Recessed 16x2 Backlit Lime-Green LCD in Center of Header
     const int priIdx = static_cast<int>(processor.getAPVTS().getRawParameterValue("priCube")->load());
@@ -807,28 +832,31 @@ void UltraProteusAudioProcessorEditor::paintFaceplate(juce::Graphics& g) {
             g.drawText("WAV: " + fileName, 310, yTop + 12, 540, 22, juce::Justification::centredRight);
 
             g.setColour(juce::Colour(0xffd4d9df));
-            g.setFont(juce::FontOptions(10.0f, juce::Font::bold));
-            g.drawText("START* (0-99%)", 48,  yTop + 46, 96, 14, juce::Justification::centred);
-            g.drawText("TRANSPOSE (st)", 176, yTop + 46, 96, 14, juce::Justification::centred);
-            g.drawText("PAN (L / C / R)", 304, yTop + 46, 96, 14, juce::Justification::centred);
+            g.setFont(juce::FontOptions(9.5f, juce::Font::bold));
+            g.drawText("START*",      36,  yTop + 48, 80, 14, juce::Justification::centred);
+            g.drawText("TRANS (st)",  122, yTop + 48, 80, 14, juce::Justification::centred);
+            g.drawText("COARSE (st)", 208, yTop + 48, 80, 14, juce::Justification::centred);
+            g.drawText("FINE (1/64)", 294, yTop + 48, 80, 14, juce::Justification::centred);
+            g.drawText("DBL+DETUNE",  380, yTop + 48, 80, 14, juce::Justification::centred);
+            g.drawText("PAN (L/C/R)", 466, yTop + 48, 80, 14, juce::Justification::centred);
 
             g.setColour(juce::Colour(0xff8c939c));
-            g.setFont(juce::FontOptions(10.0f));
-            g.drawText("PLAYBACK MODE", 456, yTop + 60, 220, 14, juce::Justification::centredLeft);
-            g.drawText("Equal-power stereo pan feeds directly into FX A/B.  START* is latched at Note-On.",
-                       456, yTop + 120, 390, 16, juce::Justification::centredLeft);
+            g.setFont(juce::FontOptions(9.5f));
+            g.drawText("PLAYBACK & KEYBOARD MODE", 564, yTop + 52, 260, 14, juce::Justification::centredLeft);
+            g.drawText("Coarse: -36..+36 st  |  Fine: +/-1 st (1/64 st)  |  Non-Trans: fixed pitch.",
+                       564, yTop + 110, 304, 16, juce::Justification::centredLeft);
             if (lp.hasLoop) {
                 const char* mode = (lp.loopType == 1) ? "PING-PONG" : ((lp.loopType == 2) ? "REV" : "FWD");
                 g.setColour(juce::Colour(0xff76f51b));
-                g.setFont(juce::FontOptions(10.0f, juce::Font::bold));
+                g.setFont(juce::FontOptions(9.5f, juce::Font::bold));
                 g.drawText("EMBEDDED LOOP: " + juce::String(static_cast<juce::int64>(lp.loopStart))
                            + " -> " + juce::String(static_cast<juce::int64>(lp.loopEnd)) + "  [" + mode + "]",
-                           456, yTop + 140, 390, 16, juce::Justification::centredLeft);
+                           564, yTop + 134, 304, 16, juce::Justification::centredLeft);
             } else {
                 g.setColour(juce::Colour(0xff7e8792));
-                g.setFont(juce::FontOptions(9.5f));
-                g.drawText("EMBEDDED LOOP: None (loops full sample when LOOP LED is on)",
-                           456, yTop + 140, 390, 16, juce::Justification::centredLeft);
+                g.setFont(juce::FontOptions(9.0f));
+                g.drawText("EMBEDDED LOOP: None (loops full WAV if on)",
+                           564, yTop + 134, 304, 16, juce::Justification::centredLeft);
             }
         };
 

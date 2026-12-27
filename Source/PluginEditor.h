@@ -102,9 +102,10 @@ private:
 
     // v0.8.0 Per-Layer Sample Controls
     struct SampleCtrlWidgets {
-        juce::Slider start, trans, pan;
-        juce::ToggleButton loopBtn { "LOOP" };
-        juce::ToggleButton revBtn  { "REVERSE" };
+        juce::Slider start, trans, coarse, fine, dblDet, pan;
+        juce::ToggleButton loopBtn     { "LOOP" };
+        juce::ToggleButton revBtn      { "REVERSE" };
+        juce::ToggleButton nonTransBtn { "NON-TRANS" };
     };
     SampleCtrlWidgets priSmp, secSmp;
 
