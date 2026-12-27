@@ -117,7 +117,12 @@ public:
         }
     }
 
+    void setPolyPressure(float pressure01) noexcept {
+        polyPressure = std::clamp(pressure01, 0.0f, 1.0f);
+    }
+
     void noteOn(int midiNote, float vel01, const VoiceParams& vp, const GlobalMidiState& midi = {}, int portFromNote = -1) noexcept {
+        polyPressure = 0.0f;
         active = true;
         note = midiNote;
         velocity = vel01;
@@ -129,49 +134,13 @@ public:
         lfo1Gen.noteOn(p1, seedBase ^ 0xA5A5A5A5u);
         lfo2Gen.noteOn(p2, seedBase ^ 0x5A5A5A5Au);
 
-        // v0.9.6 Portamento glide setup (per layer, works with or without Solo Mode)
-        const double priDur = portamentoDurationSec(vp.primary.portRate);
-        if (portFromNote >= 0 && portFromNote != midiNote && priDur > 0.0 && !vp.primary.sample.nonTranspose) {
-            priPortStartOffset = static_cast<float>(portFromNote - midiNote);
-            priPortDur = static_cast<float>(priDur);
-            priPortElapsed = 0.0f;
-            priPortShape = vp.primary.portShape;
-        } else {
-            priPortStartOffset = 0.0f;
-            priPortDur = 0.0f;
-            priPortElapsed = 0.0f;
-        }
-
-        const double secDur = portamentoDurationSec(vp.secondary.portRate);
-        if (portFromNote >= 0 && portFromNote != midiNote && secDur > 0.0 && !vp.secondary.sample.nonTranspose) {
-            secPortStartOffset = static_cast<float>(portFromNote - midiNote);
-            secPortDur = static_cast<float>(secDur);
-            secPortElapsed = 0.0f;
-            secPortShape = vp.secondary.portShape;
-        } else {
-            secPortStartOffset = 0.0f;
-            secPortDur = 0.0f;
-            secPortElapsed = 0.0f;
-        }
-
-        priDoubleActive = (vp.primary.sample.doubleDetune > 0);
-        const float priDetuneCents = priDoubleActive ? static_cast<float>(vp.primary.sample.doubleDetune) * 1.5f : 0.0f;
-        priOsc.noteOn(static_cast<float>(midiNote), vp.primary.sample, -priDetuneCents);
-        if (priDoubleActive)
-            priOsc2.noteOn(static_cast<float>(midiNote), vp.primary.sample, +priDetuneCents);
-
-        secDoubleActive = (vp.secondary.sample.doubleDetune > 0);
-        const float secDetuneCents = secDoubleActive ? static_cast<float>(vp.secondary.sample.doubleDetune) * 1.5f : 0.0f;
-        secOsc.noteOn(static_cast<float>(midiNote), vp.secondary.sample, -secDetuneCents);
-        if (secDoubleActive)
-            secOsc2.noteOn(static_cast<float>(midiNote), vp.secondary.sample, +secDetuneCents);
-
         // Build Note-On source snapshot (strictly latched for voice lifetime)
         ModSourcesState st;
         st.velocity   = velocity;
         st.keyTrack   = (static_cast<float>(note) - 60.0f) / 60.0f;
         st.pitchWheel = midi.pitchBend;
         st.modWheel   = midi.modWheel;
+        st.aftertouch = midi.aftertouch;
         st.midiA      = midi.midiA;
         st.midiB      = midi.midiB;
         st.midiC      = midi.midiC;
@@ -180,8 +149,30 @@ public:
         const auto* mm = vp.modMatrix;
         auto sumN = [&](NoteOnDest d) { return (mm != nullptr) ? mm->sumNoteOn(d, st) : 0.0f; };
 
-        latchedPriPitch = sumN(NoteOnDest::PriPitch) * 12.0f;
-        latchedSecPitch = sumN(NoteOnDest::SecPitch) * 12.0f;
+        const float bothPitchN = sumN(NoteOnDest::Pitch);
+        latchedPriPitch = (sumN(NoteOnDest::PriPitch) + bothPitchN) * 12.0f;
+        latchedSecPitch = (sumN(NoteOnDest::SecPitch) + bothPitchN) * 12.0f;
+
+        const float bothVolN = sumN(NoteOnDest::Volume);
+        latchedPriVolMod = bothVolN + sumN(NoteOnDest::PriVolume);
+        latchedSecVolMod = bothVolN + sumN(NoteOnDest::SecVolume);
+
+        const float bothPanN = sumN(NoteOnDest::Pan);
+        latchedPriPanMod = bothPanN + sumN(NoteOnDest::PriPan);
+        latchedSecPanMod = bothPanN + sumN(NoteOnDest::SecPan);
+
+        const float bothMorphN = sumN(NoteOnDest::Morph);
+        latchedPriMorphOff = bothMorphN + sumN(NoteOnDest::PriMorph);
+        latchedSecMorphOff = bothMorphN + sumN(NoteOnDest::SecMorph);
+
+        latchedLfo1AmtN  = sumN(NoteOnDest::LFO1Amt);
+        latchedLfo1RateN = sumN(NoteOnDest::LFO1Rate);
+        latchedLfo2AmtN  = sumN(NoteOnDest::LFO2Amt);
+        latchedLfo2RateN = sumN(NoteOnDest::LFO2Rate);
+        latchedFg1AmtN   = sumN(NoteOnDest::FG1Amt);
+        latchedFg2AmtN   = sumN(NoteOnDest::FG2Amt);
+        latchedAuxAmtN   = sumN(NoteOnDest::AuxAmt);
+
         latchedLayerMixOffset = sumN(NoteOnDest::LayerMix);
         latchedXFadeMod       = sumN(NoteOnDest::Crossfade);
         if (vp.xfadeMode == 2 && mm != nullptr) {
@@ -193,44 +184,104 @@ public:
             latchedXSwitchMix = 0.0f;
         }
 
+        // v0.9.6/v0.9.8 Portamento glide setup (supports Note-On Port Rate modulation)
+        const float bothPortN = sumN(NoteOnDest::PortRate);
+        const int priPortR = std::clamp(vp.primary.portRate + static_cast<int>((bothPortN + sumN(NoteOnDest::PriPortRate)) * 127.0f), 0, 127);
+        const double priDur = portamentoDurationSec(priPortR);
+        if (portFromNote >= 0 && portFromNote != midiNote && priDur > 0.0 && !vp.primary.sample.nonTranspose) {
+            priPortStartOffset = static_cast<float>(portFromNote - midiNote);
+            priPortDur = static_cast<float>(priDur);
+            priPortElapsed = 0.0f;
+            priPortShape = vp.primary.portShape;
+        } else {
+            priPortStartOffset = 0.0f;
+            priPortDur = 0.0f;
+            priPortElapsed = 0.0f;
+        }
+
+        const int secPortR = std::clamp(vp.secondary.portRate + static_cast<int>((bothPortN + sumN(NoteOnDest::SecPortRate)) * 127.0f), 0, 127);
+        const double secDur = portamentoDurationSec(secPortR);
+        if (portFromNote >= 0 && portFromNote != midiNote && secDur > 0.0 && !vp.secondary.sample.nonTranspose) {
+            secPortStartOffset = static_cast<float>(portFromNote - midiNote);
+            secPortDur = static_cast<float>(secDur);
+            secPortElapsed = 0.0f;
+            secPortShape = vp.secondary.portShape;
+        } else {
+            secPortStartOffset = 0.0f;
+            secPortDur = 0.0f;
+            secPortElapsed = 0.0f;
+        }
+
+        // Sample Start* Note-On modulation
+        const float bothStartN = sumN(NoteOnDest::SampleStart);
+        SamplePlayParams priSmp = vp.primary.sample;
+        priSmp.startOffset01 = std::clamp(priSmp.startOffset01 + bothStartN + sumN(NoteOnDest::PriSampleStart), 0.0f, 0.99f);
+        priDoubleActive = (priSmp.doubleDetune > 0);
+        const float priDetuneCents = priDoubleActive ? static_cast<float>(priSmp.doubleDetune) * 1.5f : 0.0f;
+        priOsc.noteOn(static_cast<float>(midiNote), priSmp, -priDetuneCents);
+        if (priDoubleActive)
+            priOsc2.noteOn(static_cast<float>(midiNote), priSmp, +priDetuneCents);
+
+        SamplePlayParams secSmp = vp.secondary.sample;
+        secSmp.startOffset01 = std::clamp(secSmp.startOffset01 + bothStartN + sumN(NoteOnDest::SecSampleStart), 0.0f, 0.99f);
+        secDoubleActive = (secSmp.doubleDetune > 0);
+        const float secDetuneCents = secDoubleActive ? static_cast<float>(secSmp.doubleDetune) * 1.5f : 0.0f;
+        secOsc.noteOn(static_cast<float>(midiNote), secSmp, -secDetuneCents);
+        if (secDoubleActive)
+            secOsc2.noteOn(static_cast<float>(midiNote), secSmp, +secDetuneCents);
+
+        const float bothToneN   = sumN(NoteOnDest::Tone);
+        const float bothFreqN   = sumN(NoteOnDest::FilterFreq);
+        const float bothXform2N = sumN(NoteOnDest::FilterTransform2);
+        const float bothLevelN  = sumN(NoteOnDest::FilterLevel);
+
         priTone.reset();
-        priTone.setCutoffNorm(std::clamp(vp.primary.tone + sumN(NoteOnDest::PriTone), 0.0f, 1.0f));
+        priTone.setCutoffNorm(std::clamp(vp.primary.tone + bothToneN + sumN(NoteOnDest::PriTone), 0.0f, 1.0f));
         priFilter.reset();
         priFilter.setCube(vp.primary.cube);
         priFilter.setNoteOnParameters(
-            std::clamp(vp.primary.freq + sumN(NoteOnDest::PriFilterFreq), 0.0f, 1.0f),
-            std::clamp(vp.primary.transform2 + sumN(NoteOnDest::PriTransform2), 0.0f, 1.0f),
-            std::clamp(vp.primary.filterLevel + sumN(NoteOnDest::PriFilterLevel), 0.0f, 1.5f),
+            std::clamp(vp.primary.freq + bothFreqN + sumN(NoteOnDest::PriFilterFreq), 0.0f, 1.0f),
+            std::clamp(vp.primary.transform2 + bothXform2N + sumN(NoteOnDest::PriTransform2), 0.0f, 1.0f),
+            std::clamp(vp.primary.filterLevel + bothLevelN + sumN(NoteOnDest::PriFilterLevel), 0.0f, 1.5f),
             vp.primary.filterReverse);
-        priFilter.setMorphRealtime(vp.primary.morph);
+        priFilter.setMorphRealtime(std::clamp(vp.primary.morph + latchedPriMorphOff, 0.0f, 1.0f));
 
         secTone.reset();
-        secTone.setCutoffNorm(std::clamp(vp.secondary.tone + sumN(NoteOnDest::SecTone), 0.0f, 1.0f));
+        secTone.setCutoffNorm(std::clamp(vp.secondary.tone + bothToneN + sumN(NoteOnDest::SecTone), 0.0f, 1.0f));
         secFilter.reset();
         secFilter.setCube(vp.secondary.cube);
         secFilter.setNoteOnParameters(
-            std::clamp(vp.secondary.freq + sumN(NoteOnDest::SecFilterFreq), 0.0f, 1.0f),
-            std::clamp(vp.secondary.transform2 + sumN(NoteOnDest::SecTransform2), 0.0f, 1.0f),
-            std::clamp(vp.secondary.filterLevel + sumN(NoteOnDest::SecFilterLevel), 0.0f, 1.5f),
+            std::clamp(vp.secondary.freq + bothFreqN + sumN(NoteOnDest::SecFilterFreq), 0.0f, 1.0f),
+            std::clamp(vp.secondary.transform2 + bothXform2N + sumN(NoteOnDest::SecTransform2), 0.0f, 1.0f),
+            std::clamp(vp.secondary.filterLevel + bothLevelN + sumN(NoteOnDest::SecFilterLevel), 0.0f, 1.5f),
             vp.secondary.filterReverse);
-        secFilter.setMorphRealtime(vp.secondary.morph);
+        secFilter.setMorphRealtime(std::clamp(vp.secondary.morph + latchedSecMorphOff, 0.0f, 1.0f));
 
-        lastPriMorph = vp.primary.morph;
-        lastSecMorph = vp.secondary.morph;
+        lastPriMorph = std::clamp(vp.primary.morph + latchedPriMorphOff, 0.0f, 1.0f);
+        lastSecMorph = std::clamp(vp.secondary.morph + latchedSecMorphOff, 0.0f, 1.0f);
+
+        const float bothAtkN = sumN(NoteOnDest::Attack)  * 99.0f;
+        const float bothDecN = sumN(NoteOnDest::Decay)   * 99.0f;
+        const float bothRelN = sumN(NoteOnDest::Release) * 99.0f;
 
         EnvelopeParams priE = vp.primary.ampEnv;
-        priE.attack  = std::clamp(priE.attack  + sumN(NoteOnDest::PriAttack)  * 99.0f, 0.0f, 99.0f);
-        priE.decay   = std::clamp(priE.decay   + sumN(NoteOnDest::PriDecay)   * 99.0f, 0.0f, 99.0f);
-        priE.release = std::clamp(priE.release + sumN(NoteOnDest::PriRelease) * 99.0f, 0.0f, 99.0f);
+        priE.attack  = std::clamp(priE.attack  + bothAtkN + sumN(NoteOnDest::PriAttack)  * 99.0f, 0.0f, 99.0f);
+        priE.decay   = std::clamp(priE.decay   + bothDecN + sumN(NoteOnDest::PriDecay)   * 99.0f, 0.0f, 99.0f);
+        priE.release = std::clamp(priE.release + bothRelN + sumN(NoteOnDest::PriRelease) * 99.0f, 0.0f, 99.0f);
         priEnv.noteOn(priE);
 
         EnvelopeParams secE = vp.secondary.ampEnv;
-        secE.attack  = std::clamp(secE.attack  + sumN(NoteOnDest::SecAttack)  * 99.0f, 0.0f, 99.0f);
-        secE.decay   = std::clamp(secE.decay   + sumN(NoteOnDest::SecDecay)   * 99.0f, 0.0f, 99.0f);
-        secE.release = std::clamp(secE.release + sumN(NoteOnDest::SecRelease) * 99.0f, 0.0f, 99.0f);
+        secE.attack  = std::clamp(secE.attack  + bothAtkN + sumN(NoteOnDest::SecAttack)  * 99.0f, 0.0f, 99.0f);
+        secE.decay   = std::clamp(secE.decay   + bothDecN + sumN(NoteOnDest::SecDecay)   * 99.0f, 0.0f, 99.0f);
+        secE.release = std::clamp(secE.release + bothRelN + sumN(NoteOnDest::SecRelease) * 99.0f, 0.0f, 99.0f);
         secEnv.noteOn(secE);
 
-        auxEnv.noteOn(vp.auxEnv);
+        EnvelopeParams auxE = vp.auxEnv;
+        auxE.attack  = std::clamp(auxE.attack  + sumN(NoteOnDest::AuxAttack)  * 99.0f, 0.0f, 99.0f);
+        auxE.decay   = std::clamp(auxE.decay   + sumN(NoteOnDest::AuxDecay)   * 99.0f, 0.0f, 99.0f);
+        auxE.release = std::clamp(auxE.release + sumN(NoteOnDest::AuxRelease) * 99.0f, 0.0f, 99.0f);
+        auxE.amount  = std::clamp(auxE.amount  + latchedAuxAmtN, -1.0f, 1.0f);
+        auxEnv.noteOn(auxE);
 
         for (int i = 0; i < 8; ++i) {
             fg1.setSegment(i, vp.fg1Segs[i]);
@@ -301,23 +352,30 @@ public:
         FGInputs fgIn { lastLfo1, lastLfo2, midi.footsw1, midi.footsw2, midi.footsw3 };
 
         ModSourcesState preLfo;
-        preLfo.fg1 = fg1.processSample(fgIn);
-        preLfo.fg2 = fg2.processSample(fgIn);
-        lastFg1 = preLfo.fg1;
-        lastFg2 = preLfo.fg2;
-        preLfo.auxEnv = aux;
         preLfo.modWheel = midi.modWheel;
         preLfo.aftertouch = midi.aftertouch;
+        preLfo.polyPressure = polyPressure;
         preLfo.pitchWheel = midi.pitchBend;
         preLfo.midiA = midi.midiA;
         preLfo.midiB = midi.midiB;
         preLfo.midiC = midi.midiC;
         preLfo.midiD = midi.midiD;
 
-        const float r1Mod = (mm != nullptr) ? mm->sumRealtime(RealtimeDest::LFO1Rate, preLfo) : 0.0f;
-        const float r2Mod = (mm != nullptr) ? mm->sumRealtime(RealtimeDest::LFO2Rate, preLfo) : 0.0f;
+        const float fg1Scale = std::clamp(1.0f + latchedFg1AmtN + ((mm != nullptr) ? mm->sumRealtime(RealtimeDest::FG1Amt, preLfo) : 0.0f), -2.0f, 2.0f);
+        const float fg2Scale = std::clamp(1.0f + latchedFg2AmtN + ((mm != nullptr) ? mm->sumRealtime(RealtimeDest::FG2Amt, preLfo) : 0.0f), -2.0f, 2.0f);
+        preLfo.fg1 = fg1.processSample(fgIn) * fg1Scale;
+        preLfo.fg2 = fg2.processSample(fgIn) * fg2Scale;
+        lastFg1 = preLfo.fg1;
+        lastFg2 = preLfo.fg2;
+        const float auxAmtScale = std::clamp(1.0f + ((mm != nullptr) ? mm->sumRealtime(RealtimeDest::AuxAmt, preLfo) : 0.0f), -2.0f, 2.0f);
+        preLfo.auxEnv = aux * auxAmtScale;
+
+        const float r1Mod = latchedLfo1RateN + ((mm != nullptr) ? mm->sumRealtime(RealtimeDest::LFO1Rate, preLfo) : 0.0f);
+        const float r2Mod = latchedLfo2RateN + ((mm != nullptr) ? mm->sumRealtime(RealtimeDest::LFO2Rate, preLfo) : 0.0f);
         LFOParams p1 = vp.lfo1; p1.rateHz = vp.lfo1RateHz;
         LFOParams p2 = vp.lfo2; p2.rateHz = vp.lfo2RateHz;
+        p1.amount *= std::clamp(1.0f + latchedLfo1AmtN, -2.0f, 2.0f);
+        p2.amount *= std::clamp(1.0f + latchedLfo2AmtN, -2.0f, 2.0f);
         if (mm != nullptr && mm->hasRealtimeDest(RealtimeDest::LFO1Amt))
             p1.amount *= std::clamp(mm->sumRealtime(RealtimeDest::LFO1Amt, preLfo), -1.0f, 1.0f);
         if (mm != nullptr && mm->hasRealtimeDest(RealtimeDest::LFO2Amt))
@@ -329,27 +387,48 @@ public:
 
         auto sumR = [&](RealtimeDest d) { return (mm != nullptr) ? mm->sumRealtime(d, preLfo) : 0.0f; };
 
+        // Realtime Attack/Decay/Release modulation (+ increases time, - decreases time)
+        const float rtAtkBoth = sumR(RealtimeDest::Attack)  * 99.0f;
+        const float rtDecBoth = sumR(RealtimeDest::Decay)   * 99.0f;
+        const float rtRelBoth = sumR(RealtimeDest::Release) * 99.0f;
+        priEnv.setRealtimeTimeMods(rtAtkBoth + sumR(RealtimeDest::PriAttack) * 99.0f,
+                                   rtDecBoth + sumR(RealtimeDest::PriDecay)  * 99.0f,
+                                   rtRelBoth + sumR(RealtimeDest::PriRelease)* 99.0f);
+        secEnv.setRealtimeTimeMods(rtAtkBoth + sumR(RealtimeDest::SecAttack) * 99.0f,
+                                   rtDecBoth + sumR(RealtimeDest::SecDecay)  * 99.0f,
+                                   rtRelBoth + sumR(RealtimeDest::SecRelease)* 99.0f);
+        auxEnv.setRealtimeTimeMods(sumR(RealtimeDest::AuxAttack) * 99.0f,
+                                   sumR(RealtimeDest::AuxDecay)  * 99.0f,
+                                   sumR(RealtimeDest::AuxRelease)* 99.0f);
+
+        // Portamento rate realtime scaling
+        const float portScaleBoth = sumR(RealtimeDest::PortRate);
+        const float priPortRateScale = std::clamp(1.0f + (portScaleBoth + sumR(RealtimeDest::PriPortRate)) * 2.0f, 0.1f, 8.0f);
+        const float secPortRateScale = std::clamp(1.0f + (portScaleBoth + sumR(RealtimeDest::SecPortRate)) * 2.0f, 0.1f, 8.0f);
+
         float priPortOff = 0.0f;
         if (priPortDur > 0.0f && priPortElapsed < priPortDur) {
             const float u = priPortElapsed / priPortDur;
             priPortOff = priPortStartOffset * (1.0f - portamentoShapeCurve(u, priPortShape));
-            priPortElapsed += static_cast<float>(1.0 / std::max(8000.0, sr));
+            priPortElapsed += static_cast<float>(1.0 / (std::max(8000.0, sr) * priPortRateScale));
             if (priPortElapsed >= priPortDur) priPortStartOffset = 0.0f;
         }
         float secPortOff = 0.0f;
         if (secPortDur > 0.0f && secPortElapsed < secPortDur) {
             const float u = secPortElapsed / secPortDur;
             secPortOff = secPortStartOffset * (1.0f - portamentoShapeCurve(u, secPortShape));
-            secPortElapsed += static_cast<float>(1.0 / std::max(8000.0, sr));
+            secPortElapsed += static_cast<float>(1.0 / (std::max(8000.0, sr) * secPortRateScale));
             if (secPortElapsed >= secPortDur) secPortStartOffset = 0.0f;
         }
 
-        const float priPitch = priPortOff + midi.pitchBend * 2.0f + latchedPriPitch + sumR(RealtimeDest::PriPitch) * 12.0f;
-        const float secPitch = secPortOff + midi.pitchBend * 2.0f + latchedSecPitch + sumR(RealtimeDest::SecPitch) * 12.0f;
+        const float bothPitchR = sumR(RealtimeDest::Pitch);
+        const float priPitch = priPortOff + midi.pitchBend * 2.0f + latchedPriPitch + (bothPitchR + sumR(RealtimeDest::PriPitch)) * 12.0f;
+        const float secPitch = secPortOff + midi.pitchBend * 2.0f + latchedSecPitch + (bothPitchR + sumR(RealtimeDest::SecPitch)) * 12.0f;
 
         // STRICT HARDWARE RULE: Only Morph is modulated continuously in real time.
-        const float priMorphMod = sumR(RealtimeDest::PriMorph);
-        const float secMorphMod = sumR(RealtimeDest::SecMorph);
+        const float bothMorphR  = sumR(RealtimeDest::Morph);
+        const float priMorphMod = latchedPriMorphOff + bothMorphR + sumR(RealtimeDest::PriMorph);
+        const float secMorphMod = latchedSecMorphOff + bothMorphR + sumR(RealtimeDest::SecMorph);
 
         float mix = std::clamp(vp.layerMix + latchedLayerMixOffset + sumR(RealtimeDest::LayerMix), 0.0f, 1.0f);
         if (vp.xfadeMode == 1) {
@@ -387,12 +466,15 @@ public:
             : secOsc.processSample(secPitch);
         const float out2 = secFilter.processSample(secTone.processSample(raw2)) * env2;
 
-        const float g1 = (1.0f - mix) * velocity * vp.masterGain * ampMod;
-        const float g2 = mix * velocity * vp.masterGain * ampMod;
-        // Equal-power stereo panning per layer (-1 = L, 0 = C, +1 = R)
+        const float priVolMul = std::clamp(1.0f + latchedPriVolMod + sumR(RealtimeDest::PriVolume), 0.0f, 2.0f);
+        const float secVolMul = std::clamp(1.0f + latchedSecVolMod + sumR(RealtimeDest::SecVolume), 0.0f, 2.0f);
+        const float g1 = (1.0f - mix) * velocity * vp.masterGain * ampMod * priVolMul;
+        const float g2 = mix * velocity * vp.masterGain * ampMod * secVolMul;
+        // Equal-power stereo panning per layer (-1 = L, 0 = C, +1 = R) with Note-On + Realtime mod
         constexpr float kHalfPi = 1.5707963267948966f;
-        const float a1 = (std::clamp(vp.primary.sample.pan, -1.0f, 1.0f) * 0.5f + 0.5f) * kHalfPi;
-        const float a2 = (std::clamp(vp.secondary.sample.pan, -1.0f, 1.0f) * 0.5f + 0.5f) * kHalfPi;
+        const float bothPanR = sumR(RealtimeDest::Pan);
+        const float a1 = (std::clamp(vp.primary.sample.pan   + latchedPriPanMod + bothPanR + sumR(RealtimeDest::PriPan), -1.0f, 1.0f) * 0.5f + 0.5f) * kHalfPi;
+        const float a2 = (std::clamp(vp.secondary.sample.pan + latchedSecPanMod + bothPanR + sumR(RealtimeDest::SecPan), -1.0f, 1.0f) * 0.5f + 0.5f) * kHalfPi;
         const float s1 = out1 * g1;
         const float s2 = out2 * g2;
         outL = s1 * std::cos(a1) * 1.4142135f + s2 * std::cos(a2) * 1.4142135f;
@@ -422,6 +504,13 @@ private:
     float latchedLayerMixOffset = 0.0f;
     float latchedXFadeMod = 0.0f;
     float latchedXSwitchMix = 0.0f;
+    float latchedPriVolMod = 0.0f, latchedSecVolMod = 0.0f;
+    float latchedPriPanMod = 0.0f, latchedSecPanMod = 0.0f;
+    float latchedPriMorphOff = 0.0f, latchedSecMorphOff = 0.0f;
+    float latchedLfo1AmtN = 0.0f, latchedLfo1RateN = 0.0f;
+    float latchedLfo2AmtN = 0.0f, latchedLfo2RateN = 0.0f;
+    float latchedFg1AmtN = 0.0f, latchedFg2AmtN = 0.0f, latchedAuxAmtN = 0.0f;
+    float polyPressure = 0.0f;
 
     float priPortStartOffset = 0.0f, priPortDur = 0.0f, priPortElapsed = 0.0f;
     float secPortStartOffset = 0.0f, secPortDur = 0.0f, secPortElapsed = 0.0f;

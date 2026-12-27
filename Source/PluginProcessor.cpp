@@ -459,6 +459,12 @@ void UltraProteusAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer, 
             else if (cc == 64) midiState.footsw1 = raw >= 64;
             else if (cc == 65) midiState.footsw2 = raw >= 64;
             else if (cc == 66) midiState.footsw3 = raw >= 64;
+        } else if (m.isAftertouch()) {
+            const int targetNote = m.getNoteNumber();
+            const float pp = m.getAfterTouchValue() / 127.0f;
+            for (auto& v : voices) {
+                if (v.isActive() && v.getNote() == targetNote) v.setPolyPressure(pp);
+            }
         } else if (m.isChannelPressure()) {
             midiState.aftertouch = m.getChannelPressureValue() / 127.0f;
         } else if (m.isPitchWheel()) {

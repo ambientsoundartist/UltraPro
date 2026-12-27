@@ -99,6 +99,13 @@ public:
         }
     }
 
+    // Realtime A/D/R time modulation (+ increases time, - decreases time per manual p. 123)
+    void setRealtimeTimeMods(float atkMod99, float decMod99, float relMod99) noexcept {
+        attackSec  = paramToSeconds(std::clamp(params.attack  + atkMod99, 0.0f, 99.0f), 0.001f, 8.0f);
+        decaySec   = paramToSeconds(std::clamp(params.decay   + decMod99, 0.0f, 99.0f), 0.002f, 12.0f);
+        releaseSec = paramToSeconds(std::clamp(params.release + relMod99, 0.0f, 99.0f), 0.002f, 12.0f);
+    }
+
     void noteOff() noexcept {
         if (stage == Stage::Idle || stage == Stage::Release) return;
         releaseStartVal = value;
