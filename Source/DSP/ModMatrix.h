@@ -22,7 +22,6 @@ enum class NoteOnSource : uint8_t {
     MidiD,
     // v0.9.8 appended manual Note-On sources
     MonoPressure,
-    FreeRunFG,
     Count
 };
 
@@ -99,7 +98,6 @@ enum class RealtimeSource : uint8_t {
     MidiD,
     // v0.9.8 appended manual Realtime sources
     PolyPressure,
-    FreeRunFG,
     Count
 };
 
@@ -168,7 +166,6 @@ struct ModSourcesState {
     float modWheel = 0.0f;
     float aftertouch = 0.0f;
     float polyPressure = 0.0f;
-    float freeRunFG = 0.0f;
     float pitchWheel = 0.0f;
     float midiA = 0.0f;
     float midiB = 0.0f;
@@ -186,7 +183,6 @@ struct ModSourcesState {
             case NoteOnSource::MidiC:      return midiC;
             case NoteOnSource::MidiD:        return midiD;
             case NoteOnSource::MonoPressure: return aftertouch;
-            case NoteOnSource::FreeRunFG:    return freeRunFG;
             case NoteOnSource::Off:
             default:                         return 0.0f;
         }
@@ -207,7 +203,6 @@ struct ModSourcesState {
             case RealtimeSource::MidiC:      return midiC;
             case RealtimeSource::MidiD:        return midiD;
             case RealtimeSource::PolyPressure: return polyPressure;
-            case RealtimeSource::FreeRunFG:    return freeRunFG;
             case RealtimeSource::Off:
             default:                           return 0.0f;
         }
@@ -274,7 +269,7 @@ public:
         static const char* kNames[] = {
             "Off", "Key", "Velocity", "PitchWhl", "ModWhl",
             "MIDI A (CC1)", "MIDI B (CC2)", "MIDI C (CC3)", "MIDI D (CC4)",
-            "Mono Press", "FR FG*"
+            "Mono Press"
         };
         return kNames[std::clamp(i, 0, static_cast<int>(NoteOnSource::Count) - 1)];
     }
@@ -304,7 +299,7 @@ public:
             "Off", "PitchWhl", "ModWhl", "Mono Press",
             "LFO 1", "LFO 2", "FG 1", "FG 2", "Aux Env",
             "MIDI A (CC1)", "MIDI B (CC2)", "MIDI C (CC3)", "MIDI D (CC4)",
-            "Poly Press", "FR FG"
+            "Poly Press"
         };
         return kNames[std::clamp(i, 0, static_cast<int>(RealtimeSource::Count) - 1)];
     }

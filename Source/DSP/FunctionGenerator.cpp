@@ -249,6 +249,11 @@ bool FunctionGenerator::checkCondition(const FGSegment& seg, const FGInputs& in,
         if (condVal < 0) return value < std::abs(condVal);
         return true;
     };
+    auto cmpLFO = [](int value, int condVal) -> bool {
+        if (condVal > 0) return value >= condVal; // Manual p. 77: equal or greater than
+        if (condVal < 0) return value < std::abs(condVal);
+        return true;
+    };
 
     switch (seg.condJump) {
         case FGCondJump::Never:       return false;
@@ -257,8 +262,8 @@ bool FunctionGenerator::checkCondition(const FGSegment& seg, const FGInputs& in,
         case FGCondJump::NoteOnImm:   return gateHeld;
         case FGCondJump::NoteOffEnd:  return atEnd && !gateHeld;
         case FGCondJump::NoteOffImm:  return !gateHeld;
-        case FGCondJump::LFO1End:     return atEnd && cmpSigned(static_cast<int>(in.lfo1 * 127.0f), seg.condValue);
-        case FGCondJump::LFO2End:     return atEnd && cmpSigned(static_cast<int>(in.lfo2 * 127.0f), seg.condValue);
+        case FGCondJump::LFO1End:     return atEnd && cmpLFO(static_cast<int>(std::round(in.lfo1 * 127.0f)), seg.condValue);
+        case FGCondJump::LFO2End:     return atEnd && cmpLFO(static_cast<int>(std::round(in.lfo2 * 127.0f)), seg.condValue);
         case FGCondJump::Footsw1End:  return atEnd && in.footsw1;
         case FGCondJump::Footsw1Imm:  return in.footsw1;
         case FGCondJump::Footsw2End:  return atEnd && in.footsw2;
