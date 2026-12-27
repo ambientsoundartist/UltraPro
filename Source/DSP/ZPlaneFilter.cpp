@@ -146,13 +146,26 @@ void ZPlaneFilter::updateCoeffsIfNeeded() noexcept {
     const float mEff  = filterReverse ? (1.0f - morph) : morph;
     const float t2Eff = filterReverse ? (1.0f - transform2) : transform2;
 
-    for (int i = 0; i < kNumSections; ++i)
+    bool allUnity = (currentCube->distortionDrive <= 0.0f);
+    for (int i = 0; i < kNumSections; ++i) {
         coeffs[i] = poleZeroToCoeffs(evalSection(*currentCube, i, fEff, mEff, t2Eff));
+        const auto& c = coeffs[i];
+        if (std::abs(c.b0 - 1.0f) > 1.0e-5f || std::abs(c.b1) > 1.0e-5f ||
+            std::abs(c.b2) > 1.0e-5f || std::abs(c.a1) > 1.0e-5f || std::abs(c.a2) > 1.0e-5f) {
+            allUnity = false;
+        }
+    }
+    unityBypass = allUnity;
 }
 
 float ZPlaneFilter::processSample(float input) noexcept {
     if (currentCube == nullptr) return input;
     updateCoeffsIfNeeded();
+
+    if (unityBypass && std::abs(drive - 1.0f) < 1.0e-4f) {
+        const float out = input * currentCube->outputTrim * filterLevel;
+        return (std::abs(out) > 1.0f) ? std::tanh(out) : out;
+    }
 
     const float topoTrim = (currentCube->topology == CubeTopology::FourFrameGainReduced) ? 0.68f : 1.0f;
     float x = input * drive + kDenormalGuard;
@@ -169,7 +182,7 @@ float ZPlaneFilter::processSample(float input) noexcept {
     float out = x * currentCube->outputTrim * topoTrim * filterLevel;
     if (currentCube->distortionDrive > 0.0f)
         out = std::tanh(out * currentCube->distortionDrive) * 0.92f;
-    return std::tanh(out);
+    return (std::abs(out) > 1.0f) ? std::tanh(out) : out;
 }
 
 float ZPlaneFilter::computeMagnitudeDB(const ZPlaneCube* cube,

@@ -91,8 +91,8 @@ private:
     static juce::AudioProcessorValueTreeState::ParameterLayout createParams();
     void syncModMatrixFromAPVTS();
     void syncFGsFromAPVTS();
-    bool readWavFile(const juce::File& wavFile, std::vector<float>& dest, double& outSampleRate,
-                     up94::SampleLoopInfo& outLoop, double& outRootNote);
+    bool readWavFile(const juce::File& wavFile, std::vector<float>& destL, std::vector<float>& destR,
+                     double& outSampleRate, up94::SampleLoopInfo& outLoop, double& outRootNote);
 
     juce::AudioProcessorValueTreeState apvts;
     up94::ZPlaneCubeLibrary cubeLibrary;
@@ -113,8 +113,10 @@ private:
     up94::DualEffects dualFX;
     PresetManager presetManager;
 
-    std::vector<float> primarySampleData;
-    std::vector<float> secondarySampleData;
+    std::vector<float> primarySampleDataL;
+    std::vector<float> primarySampleDataR;
+    std::vector<float> secondarySampleDataL;
+    std::vector<float> secondarySampleDataR;
     double primarySampleRate = 44100.0;
     double secondarySampleRate = 44100.0;
     double primarySampleRoot = 60.0;

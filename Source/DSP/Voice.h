@@ -82,10 +82,14 @@ public:
         priOsc2.prepare(sampleRate);
         secOsc.prepare(sampleRate);
         secOsc2.prepare(sampleRate);
-        priTone.prepare(sampleRate);
-        secTone.prepare(sampleRate);
-        priFilter.prepare(sampleRate);
-        secFilter.prepare(sampleRate);
+        priToneL.prepare(sampleRate);
+        priToneR.prepare(sampleRate);
+        secToneL.prepare(sampleRate);
+        secToneR.prepare(sampleRate);
+        priFilterL.prepare(sampleRate);
+        priFilterR.prepare(sampleRate);
+        secFilterL.prepare(sampleRate);
+        secFilterR.prepare(sampleRate);
         priEnv.prepare(sampleRate);
         secEnv.prepare(sampleRate);
         auxEnv.prepare(sampleRate);
@@ -95,22 +99,24 @@ public:
         lfo2Gen.prepare(sampleRate);
     }
 
-    void setPrimarySample(const std::vector<float>* data, double sourceSampleRate = 44100.0,
-                          double rootMidiNote = 60.0, const SampleLoopInfo& loop = {}) noexcept {
-        if (data != nullptr && !data->empty()) {
-            priOsc.setSample(data, sourceSampleRate, rootMidiNote, loop);
-            priOsc2.setSample(data, sourceSampleRate, rootMidiNote, loop);
+    void setPrimarySample(const std::vector<float>* dataL, double sourceSampleRate = 44100.0,
+                          double rootMidiNote = 60.0, const SampleLoopInfo& loop = {},
+                          const std::vector<float>* dataR = nullptr) noexcept {
+        if (dataL != nullptr && !dataL->empty()) {
+            priOsc.setSample(dataL, sourceSampleRate, rootMidiNote, loop, dataR);
+            priOsc2.setSample(dataL, sourceSampleRate, rootMidiNote, loop, dataR);
         } else {
             priOsc.clearSample();
             priOsc2.clearSample();
         }
     }
 
-    void setSecondarySample(const std::vector<float>* data, double sourceSampleRate = 44100.0,
-                            double rootMidiNote = 60.0, const SampleLoopInfo& loop = {}) noexcept {
-        if (data != nullptr && !data->empty()) {
-            secOsc.setSample(data, sourceSampleRate, rootMidiNote, loop);
-            secOsc2.setSample(data, sourceSampleRate, rootMidiNote, loop);
+    void setSecondarySample(const std::vector<float>* dataL, double sourceSampleRate = 44100.0,
+                            double rootMidiNote = 60.0, const SampleLoopInfo& loop = {},
+                            const std::vector<float>* dataR = nullptr) noexcept {
+        if (dataL != nullptr && !dataL->empty()) {
+            secOsc.setSample(dataL, sourceSampleRate, rootMidiNote, loop, dataR);
+            secOsc2.setSample(dataL, sourceSampleRate, rootMidiNote, loop, dataR);
         } else {
             secOsc.clearSample();
             secOsc2.clearSample();
@@ -235,27 +241,39 @@ public:
         const float bothXform2N = sumN(NoteOnDest::FilterTransform2);
         const float bothLevelN  = sumN(NoteOnDest::FilterLevel);
 
-        priTone.reset();
-        priTone.setCutoffNorm(std::clamp(vp.primary.tone + bothToneN + sumN(NoteOnDest::PriTone), 0.0f, 1.0f));
-        priFilter.reset();
-        priFilter.setCube(vp.primary.cube);
-        priFilter.setNoteOnParameters(
-            std::clamp(vp.primary.freq + bothFreqN + sumN(NoteOnDest::PriFilterFreq), 0.0f, 1.0f),
-            std::clamp(vp.primary.transform2 + bothXform2N + sumN(NoteOnDest::PriTransform2), 0.0f, 1.0f),
-            std::clamp(vp.primary.filterLevel + bothLevelN + sumN(NoteOnDest::PriFilterLevel), 0.0f, 1.5f),
-            vp.primary.filterReverse);
-        priFilter.setMorphRealtime(std::clamp(vp.primary.morph + latchedPriMorphOff, 0.0f, 1.0f));
+        const float priToneVal = std::clamp(vp.primary.tone + bothToneN + sumN(NoteOnDest::PriTone), 0.0f, 1.0f);
+        const float priFreqVal = std::clamp(vp.primary.freq + bothFreqN + sumN(NoteOnDest::PriFilterFreq), 0.0f, 1.0f);
+        const float priX2Val   = std::clamp(vp.primary.transform2 + bothXform2N + sumN(NoteOnDest::PriTransform2), 0.0f, 1.0f);
+        const float priLvlVal  = std::clamp(vp.primary.filterLevel + bothLevelN + sumN(NoteOnDest::PriFilterLevel), 0.0f, 1.5f);
+        const float priMorph0  = std::clamp(vp.primary.morph + latchedPriMorphOff, 0.0f, 1.0f);
 
-        secTone.reset();
-        secTone.setCutoffNorm(std::clamp(vp.secondary.tone + bothToneN + sumN(NoteOnDest::SecTone), 0.0f, 1.0f));
-        secFilter.reset();
-        secFilter.setCube(vp.secondary.cube);
-        secFilter.setNoteOnParameters(
-            std::clamp(vp.secondary.freq + bothFreqN + sumN(NoteOnDest::SecFilterFreq), 0.0f, 1.0f),
-            std::clamp(vp.secondary.transform2 + bothXform2N + sumN(NoteOnDest::SecTransform2), 0.0f, 1.0f),
-            std::clamp(vp.secondary.filterLevel + bothLevelN + sumN(NoteOnDest::SecFilterLevel), 0.0f, 1.5f),
-            vp.secondary.filterReverse);
-        secFilter.setMorphRealtime(std::clamp(vp.secondary.morph + latchedSecMorphOff, 0.0f, 1.0f));
+        priToneL.reset(); priToneR.reset();
+        priToneL.setCutoffNorm(priToneVal);
+        priToneR.setCutoffNorm(priToneVal);
+        priFilterL.reset(); priFilterR.reset();
+        priFilterL.setCube(vp.primary.cube);
+        priFilterR.setCube(vp.primary.cube);
+        priFilterL.setNoteOnParameters(priFreqVal, priX2Val, priLvlVal, vp.primary.filterReverse);
+        priFilterR.setNoteOnParameters(priFreqVal, priX2Val, priLvlVal, vp.primary.filterReverse);
+        priFilterL.setMorphRealtime(priMorph0);
+        priFilterR.setMorphRealtime(priMorph0);
+
+        const float secToneVal = std::clamp(vp.secondary.tone + bothToneN + sumN(NoteOnDest::SecTone), 0.0f, 1.0f);
+        const float secFreqVal = std::clamp(vp.secondary.freq + bothFreqN + sumN(NoteOnDest::SecFilterFreq), 0.0f, 1.0f);
+        const float secX2Val   = std::clamp(vp.secondary.transform2 + bothXform2N + sumN(NoteOnDest::SecTransform2), 0.0f, 1.0f);
+        const float secLvlVal  = std::clamp(vp.secondary.filterLevel + bothLevelN + sumN(NoteOnDest::SecFilterLevel), 0.0f, 1.5f);
+        const float secMorph0  = std::clamp(vp.secondary.morph + latchedSecMorphOff, 0.0f, 1.0f);
+
+        secToneL.reset(); secToneR.reset();
+        secToneL.setCutoffNorm(secToneVal);
+        secToneR.setCutoffNorm(secToneVal);
+        secFilterL.reset(); secFilterR.reset();
+        secFilterL.setCube(vp.secondary.cube);
+        secFilterR.setCube(vp.secondary.cube);
+        secFilterL.setNoteOnParameters(secFreqVal, secX2Val, secLvlVal, vp.secondary.filterReverse);
+        secFilterR.setNoteOnParameters(secFreqVal, secX2Val, secLvlVal, vp.secondary.filterReverse);
+        secFilterL.setMorphRealtime(secMorph0);
+        secFilterR.setMorphRealtime(secMorph0);
 
         lastPriMorph = std::clamp(vp.primary.morph + latchedPriMorphOff, 0.0f, 1.0f);
         lastSecMorph = std::clamp(vp.secondary.morph + latchedSecMorphOff, 0.0f, 1.0f);
@@ -450,35 +468,52 @@ public:
         lastPriMorph = priMorphEff;
         lastSecMorph = secMorphEff;
 
-        priFilter.setCube(vp.primary.cube);
-        priFilter.setDrive(vp.drive);
-        priFilter.setMorphRealtime(priMorphEff);
-        const float raw1 = priDoubleActive
-            ? 0.70710678f * (priOsc.processSample(priPitch) + priOsc2.processSample(priPitch))
-            : priOsc.processSample(priPitch);
-        const float out1 = priFilter.processSample(priTone.processSample(raw1)) * env1;
+        priFilterL.setCube(vp.primary.cube);
+        priFilterR.setCube(vp.primary.cube);
+        priFilterL.setDrive(vp.drive);
+        priFilterR.setDrive(vp.drive);
+        priFilterL.setMorphRealtime(priMorphEff);
+        priFilterR.setMorphRealtime(priMorphEff);
+        float raw1L = 0.0f, raw1R = 0.0f;
+        priOsc.processSampleStereo(raw1L, raw1R, priPitch);
+        if (priDoubleActive) {
+            float d1L = 0.0f, d1R = 0.0f;
+            priOsc2.processSampleStereo(d1L, d1R, priPitch);
+            raw1L = 0.70710678f * (raw1L + d1L);
+            raw1R = 0.70710678f * (raw1R + d1R);
+        }
+        const float out1L = priFilterL.processSample(priToneL.processSample(raw1L)) * env1;
+        const float out1R = priFilterR.processSample(priToneR.processSample(raw1R)) * env1;
 
-        secFilter.setCube(vp.secondary.cube);
-        secFilter.setDrive(vp.drive);
-        secFilter.setMorphRealtime(secMorphEff);
-        const float raw2 = secDoubleActive
-            ? 0.70710678f * (secOsc.processSample(secPitch) + secOsc2.processSample(secPitch))
-            : secOsc.processSample(secPitch);
-        const float out2 = secFilter.processSample(secTone.processSample(raw2)) * env2;
+        secFilterL.setCube(vp.secondary.cube);
+        secFilterR.setCube(vp.secondary.cube);
+        secFilterL.setDrive(vp.drive);
+        secFilterR.setDrive(vp.drive);
+        secFilterL.setMorphRealtime(secMorphEff);
+        secFilterR.setMorphRealtime(secMorphEff);
+        float raw2L = 0.0f, raw2R = 0.0f;
+        secOsc.processSampleStereo(raw2L, raw2R, secPitch);
+        if (secDoubleActive) {
+            float d2L = 0.0f, d2R = 0.0f;
+            secOsc2.processSampleStereo(d2L, d2R, secPitch);
+            raw2L = 0.70710678f * (raw2L + d2L);
+            raw2R = 0.70710678f * (raw2R + d2R);
+        }
+        const float out2L = secFilterL.processSample(secToneL.processSample(raw2L)) * env2;
+        const float out2R = secFilterR.processSample(secToneR.processSample(raw2R)) * env2;
 
         const float priVolMul = std::clamp(1.0f + latchedPriVolMod + sumR(RealtimeDest::PriVolume), 0.0f, 2.0f);
         const float secVolMul = std::clamp(1.0f + latchedSecVolMod + sumR(RealtimeDest::SecVolume), 0.0f, 2.0f);
         const float g1 = (1.0f - mix) * velocity * vp.masterGain * ampMod * priVolMul;
         const float g2 = mix * velocity * vp.masterGain * ampMod * secVolMul;
-        // Equal-power stereo panning per layer (-1 = L, 0 = C, +1 = R) with Note-On + Realtime mod
+        // True stereo equal-power balance per layer (preserves full L/R stereo image at center pan)
         constexpr float kHalfPi = 1.5707963267948966f;
+        constexpr float kSqrt2  = 1.4142135623730950f;
         const float bothPanR = sumR(RealtimeDest::Pan);
         const float a1 = (std::clamp(vp.primary.sample.pan   + latchedPriPanMod + bothPanR + sumR(RealtimeDest::PriPan), -1.0f, 1.0f) * 0.5f + 0.5f) * kHalfPi;
         const float a2 = (std::clamp(vp.secondary.sample.pan + latchedSecPanMod + bothPanR + sumR(RealtimeDest::SecPan), -1.0f, 1.0f) * 0.5f + 0.5f) * kHalfPi;
-        const float s1 = out1 * g1;
-        const float s2 = out2 * g2;
-        outL = s1 * std::cos(a1) * 1.4142135f + s2 * std::cos(a2) * 1.4142135f;
-        outR = s1 * std::sin(a1) * 1.4142135f + s2 * std::sin(a2) * 1.4142135f;
+        outL = (out1L * g1) * (std::cos(a1) * kSqrt2) + (out2L * g2) * (std::cos(a2) * kSqrt2);
+        outR = (out1R * g1) * (std::sin(a1) * kSqrt2) + (out2R * g2) * (std::sin(a2) * kSqrt2);
     }
 
 private:
@@ -519,15 +554,15 @@ private:
     SampleOscillator priOsc;
     SampleOscillator priOsc2;
     bool priDoubleActive = false;
-    ToneLPFilter priTone;
-    ZPlaneFilter priFilter;
+    ToneLPFilter priToneL, priToneR;
+    ZPlaneFilter priFilterL, priFilterR;
     DAHDSREnvelope priEnv;
 
     SampleOscillator secOsc;
     SampleOscillator secOsc2;
     bool secDoubleActive = false;
-    ToneLPFilter secTone;
-    ZPlaneFilter secFilter;
+    ToneLPFilter secToneL, secToneR;
+    ZPlaneFilter secFilterL, secFilterR;
     DAHDSREnvelope secEnv;
 
     DAHDSREnvelope auxEnv;

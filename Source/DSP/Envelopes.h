@@ -23,6 +23,11 @@ public:
 
     void setCutoffNorm(float toneNorm) noexcept {
         const float t = std::clamp(toneNorm, 0.0f, 1.0f);
+        if (t >= 0.999f) {
+            bypassed = true;
+            return;
+        }
+        bypassed = false;
         // Log-space mapping: 220 Hz .. 18000 Hz
         const float nyq = static_cast<float>(0.45 * sr);
         const float fc = std::min(nyq, 220.0f * std::pow(18000.0f / 220.0f, t));
@@ -39,6 +44,7 @@ public:
     }
 
     float processSample(float x) noexcept {
+        if (bypassed) return x;
         const float y = b0 * x + z1;
         z1 = b1 * x - a1 * y + z2;
         z2 = b2 * x - a2 * y;
@@ -47,6 +53,7 @@ public:
 
 private:
     double sr = 44100.0;
+    bool bypassed = true;
     float b0 = 1.0f, b1 = 0.0f, b2 = 0.0f, a1 = 0.0f, a2 = 0.0f;
     float z1 = 0.0f, z2 = 0.0f;
 };

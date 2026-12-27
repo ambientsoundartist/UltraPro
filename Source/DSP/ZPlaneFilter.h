@@ -120,6 +120,7 @@ private:
     bool lastReverse = false;
     const ZPlaneCube* lastCube = nullptr;
     float drive = 1.0f;
+    bool unityBypass = false;
 
     std::array<BiquadCoeffs, kNumSections> coeffs{};
     std::array<BiquadState, kNumSections> states{};

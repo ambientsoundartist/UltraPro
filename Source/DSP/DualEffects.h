@@ -170,6 +170,14 @@ public:
                        int fxAType, float fxAMix, float fxAParam, float fxAFb,
                        int fxBType, float fxBMix, float fxBParam, float fxBFb,
                        int bToA) noexcept {
+        const bool fxAActive = (static_cast<FXAType>(fxAType) != FXAType::Off && fxAMix > 0.0001f);
+        const bool fxBActive = (static_cast<FXBType>(fxBType) != FXBType::Off && fxBMix > 0.0001f);
+        if (!fxAActive && !fxBActive) {
+            if (std::abs(inOutL) > 1.0f) inOutL = std::tanh(inOutL);
+            if (std::abs(inOutR) > 1.0f) inOutR = std::tanh(inOutR);
+            return;
+        }
+
         const float dryL = inOutL;
         const float dryR = inOutR;
 
@@ -203,9 +211,9 @@ public:
             inOutR = aOutR + bOutR * directB * mixB * 0.5f;
         }
 
-        // Safety soft limiter
-        inOutL = std::tanh(inOutL);
-        inOutR = std::tanh(inOutR);
+        // Safety soft limiter only when exceeding 0 dBFS
+        if (std::abs(inOutL) > 1.0f) inOutL = std::tanh(inOutL);
+        if (std::abs(inOutR) > 1.0f) inOutR = std::tanh(inOutR);
     }
 
 private:

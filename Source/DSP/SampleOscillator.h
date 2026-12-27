@@ -28,19 +28,24 @@ struct SamplePlayParams {
 };
 
 // Pure user-loaded WAV sample playback oscillator (no built-in synth waveforms).
+// v0.9.11: True stereo playback (L/R channels with mono fallback) and 4-point
+// cubic Hermite (Catmull-Rom) interpolation with bit-exact unity bypass when on
+// integer sample frames, preserving full high-frequency air and stereo image.
 // Supports embedded RIFF WAV 'smpl' chunk loop points (Forward, Ping-Pong, Reverse).
-// Outputs silence when no sample is loaded in the slot.
 class SampleOscillator {
 public:
     void prepare(double hostSampleRate) noexcept {
         sr = std::max(8000.0, hostSampleRate);
     }
 
-    void setSample(const std::vector<float>* data,
+    void setSample(const std::vector<float>* dataL,
                    double sourceSampleRate = 44100.0,
                    double rootMidiNote = 60.0,
-                   const SampleLoopInfo& loop = {}) noexcept {
-        userSample = data;
+                   const SampleLoopInfo& loop = {},
+                   const std::vector<float>* dataR = nullptr) noexcept {
+        userSampleL = dataL;
+        userSampleR = (dataR != nullptr && dataL != nullptr && dataR->size() == dataL->size())
+                      ? dataR : nullptr;
         fileSr = std::max(8000.0, sourceSampleRate);
         sampleRootNote = rootMidiNote;
         loopInfo = loop;
@@ -53,7 +58,8 @@ public:
     }
 
     void clearSample() noexcept {
-        userSample = nullptr;
+        userSampleL = nullptr;
+        userSampleR = nullptr;
         loopInfo = {};
         phase = 0.0;
         dir = 1.0;
@@ -61,7 +67,11 @@ public:
     }
 
     bool hasSample() const noexcept {
-        return userSample != nullptr && !userSample->empty();
+        return userSampleL != nullptr && !userSampleL->empty();
+    }
+
+    bool isStereo() const noexcept {
+        return userSampleR != nullptr && userSampleL != nullptr && userSampleR->size() == userSampleL->size();
     }
 
     void noteOn(float midiNote, const SamplePlayParams& p = {}, float extraDetuneCents = 0.0f) noexcept {
@@ -70,7 +80,7 @@ public:
         latchedLoop = p.loopEnabled;
         dir = latchedReverse ? -1.0 : 1.0;
 
-        const double len = hasSample() ? static_cast<double>(userSample->size()) : 1.0;
+        const double len = hasSample() ? static_cast<double>(userSampleL->size()) : 1.0;
         const double startFrac = std::clamp(static_cast<double>(p.startOffset01), 0.0, 0.99);
         if (latchedReverse) {
             phase = (len - 1.0) * (1.0 - startFrac);
@@ -94,22 +104,37 @@ public:
         sampleStep = srRatio * std::pow(2.0, totalSemitones / 12.0);
     }
 
-    float processSample(float pitchOffsetSemitones = 0.0f) noexcept {
-        if (!hasSample() || finished) return 0.0f;
-
-        const double nD = static_cast<double>(userSample->size());
-        const size_t n = userSample->size();
-        const double pClamped = std::clamp(phase, 0.0, std::max(0.0, nD - 1.0));
-        const size_t i0 = std::min(static_cast<size_t>(pClamped), n - 1);
-        const bool useLoop = latchedLoop && loopInfo.hasLoop;
-        size_t i1 = i0 + 1;
-        if (useLoop && i0 + 1 >= loopInfo.loopEnd) {
-            i1 = (loopInfo.loopType == 1) ? i0 : loopInfo.loopStart;
-        } else if (i1 >= n) {
-            i1 = latchedLoop ? 0 : (n - 1);
+    // True stereo sample output using 4-point cubic Hermite interpolation
+    void processSampleStereo(float& outL, float& outR, float pitchOffsetSemitones = 0.0f) noexcept {
+        if (!hasSample() || finished) {
+            outL = 0.0f;
+            outR = 0.0f;
+            return;
         }
-        const float frac = static_cast<float>(pClamped - std::floor(pClamped));
-        const float out = (*userSample)[i0] * (1.0f - frac) + (*userSample)[i1] * frac;
+
+        const size_t n = userSampleL->size();
+        const double nD = static_cast<double>(n);
+        const double pClamped = std::clamp(phase, 0.0, std::max(0.0, nD - 1.0));
+        const double pFloor = std::floor(pClamped);
+        const size_t i0 = std::min(static_cast<size_t>(pFloor), n - 1);
+        const float frac = static_cast<float>(pClamped - pFloor);
+        const bool useLoop = latchedLoop && loopInfo.hasLoop;
+
+        if (frac < 1.0e-6f || n < 4) {
+            outL = (*userSampleL)[i0];
+            outR = isStereo() ? (*userSampleR)[i0] : outL;
+        } else {
+            const size_t im1 = neighborIndex(static_cast<ptrdiff_t>(i0) - 1, n, useLoop);
+            const size_t i1  = neighborIndex(static_cast<ptrdiff_t>(i0) + 1, n, useLoop);
+            const size_t i2  = neighborIndex(static_cast<ptrdiff_t>(i0) + 2, n, useLoop);
+
+            outL = cubicHermite((*userSampleL)[im1], (*userSampleL)[i0],
+                                (*userSampleL)[i1],  (*userSampleL)[i2], frac);
+            outR = isStereo()
+                ? cubicHermite((*userSampleR)[im1], (*userSampleR)[i0],
+                               (*userSampleR)[i1],  (*userSampleR)[i2], frac)
+                : outL;
+        }
 
         const double step = sampleStep * std::pow(2.0, pitchOffsetSemitones / 12.0);
         phase += step * dir;
@@ -135,7 +160,6 @@ public:
                 if (dir > 0.0 && phase >= le) {
                     phase = ls + std::fmod(phase - ls, lLen);
                 } else if (dir < 0.0 && phase < ls) {
-                    // Only trap inside loop once playback has entered or passed below loopEnd
                     if (phase + step < le) {
                         phase = le - 1.0 - std::fmod(ls - phase, lLen);
                         if (phase < ls) phase = ls;
@@ -158,16 +182,65 @@ public:
                 }
             }
         }
-        return out;
+    }
+
+    // Backwards-compatible mono sum helper
+    float processSample(float pitchOffsetSemitones = 0.0f) noexcept {
+        float L = 0.0f, R = 0.0f;
+        processSampleStereo(L, R, pitchOffsetSemitones);
+        return 0.5f * (L + R);
     }
 
 private:
+    static inline float cubicHermite(float ym1, float y0, float y1, float y2, float t) noexcept {
+        // 4-point, 3rd-order Hermite (Catmull-Rom) interpolation:
+        // flat passband well past 18 kHz with minimal aliasing compared to linear.
+        const float c0 = y0;
+        const float c1 = 0.5f * (y1 - ym1);
+        const float c2 = ym1 - 2.5f * y0 + 2.0f * y1 - 0.5f * y2;
+        const float c3 = 0.5f * (y2 - ym1) + 1.5f * (y0 - y1);
+        return ((c3 * t + c2) * t + c1) * t + c0;
+    }
+
+    inline size_t neighborIndex(ptrdiff_t idx, size_t n, bool useLoop) const noexcept {
+        if (useLoop) {
+            const ptrdiff_t ls = static_cast<ptrdiff_t>(loopInfo.loopStart);
+            const ptrdiff_t le = static_cast<ptrdiff_t>(loopInfo.loopEnd);
+            const ptrdiff_t lLen = std::max<ptrdiff_t>(1, le - ls);
+            if (loopInfo.loopType == 1) {
+                // Ping-Pong: clamp at loop edges
+                if (idx < ls) return static_cast<size_t>(ls);
+                if (idx >= le) return static_cast<size_t>(le - 1);
+                return static_cast<size_t>(idx);
+            }
+            if (idx >= le) {
+                return static_cast<size_t>(ls + ((idx - ls) % lLen));
+            }
+            if (idx < ls && idx + 1 >= ls) {
+                // Just before loopStart: use previous sample in file if available, else wrap
+                return (idx >= 0) ? static_cast<size_t>(idx) : static_cast<size_t>(le - 1);
+            }
+            if (idx < 0) {
+                return static_cast<size_t>(le - 1);
+            }
+            return static_cast<size_t>(std::clamp<ptrdiff_t>(idx, 0, static_cast<ptrdiff_t>(n) - 1));
+        }
+
+        if (latchedLoop) {
+            const ptrdiff_t nS = static_cast<ptrdiff_t>(n);
+            ptrdiff_t m = idx % nS;
+            if (m < 0) m += nS;
+            return static_cast<size_t>(m);
+        }
+        return static_cast<size_t>(std::clamp<ptrdiff_t>(idx, 0, static_cast<ptrdiff_t>(n) - 1));
+    }
+
     void validateLoop() noexcept {
         if (!hasSample() || !loopInfo.hasLoop) {
             loopInfo.hasLoop = false;
             return;
         }
-        const size_t n = userSample->size();
+        const size_t n = userSampleL->size();
         if (loopInfo.loopEnd > n) loopInfo.loopEnd = n;
         if (loopInfo.loopStart >= loopInfo.loopEnd || (loopInfo.loopEnd - loopInfo.loopStart) < 2) {
             loopInfo.hasLoop = false;
@@ -184,7 +257,8 @@ private:
     bool latchedLoop = true;
     bool finished = false;
     SampleLoopInfo loopInfo{};
-    const std::vector<float>* userSample = nullptr;
+    const std::vector<float>* userSampleL = nullptr;
+    const std::vector<float>* userSampleR = nullptr;
 };
 
 } // namespace up94

@@ -321,42 +321,52 @@ void parseWavSmplChunk(const juce::File& wavFile, size_t numSamples,
 }
 } // namespace
 
-bool UltraProteusAudioProcessor::readWavFile(const juce::File& wavFile, std::vector<float>& dest,
-                                             double& outSampleRate, up94::SampleLoopInfo& outLoop,
-                                             double& outRootNote) {
+bool UltraProteusAudioProcessor::readWavFile(const juce::File& wavFile, std::vector<float>& destL,
+                                             std::vector<float>& destR, double& outSampleRate,
+                                             up94::SampleLoopInfo& outLoop, double& outRootNote) {
     std::unique_ptr<juce::AudioFormatReader> reader(formatManager.createReaderFor(wavFile));
     if (reader == nullptr) return false;
-    juce::AudioBuffer<float> tmp(1, static_cast<int>(reader->lengthInSamples));
-    reader->read(&tmp, 0, tmp.getNumSamples(), 0, true, false);
-    dest.assign(tmp.getReadPointer(0), tmp.getReadPointer(0) + tmp.getNumSamples());
+    const int numSamples = static_cast<int>(reader->lengthInSamples);
+    const bool isStereo = (reader->numChannels >= 2);
+    juce::AudioBuffer<float> tmp(isStereo ? 2 : 1, numSamples);
+    reader->read(&tmp, 0, numSamples, 0, true, isStereo);
+    destL.assign(tmp.getReadPointer(0), tmp.getReadPointer(0) + numSamples);
+    if (isStereo)
+        destR.assign(tmp.getReadPointer(1), tmp.getReadPointer(1) + numSamples);
+    else
+        destR.clear();
     outSampleRate = reader->sampleRate > 0.0 ? reader->sampleRate : 44100.0;
-    parseWavSmplChunk(wavFile, dest.size(), outLoop, outRootNote);
+    parseWavSmplChunk(wavFile, destL.size(), outLoop, outRootNote);
     return true;
 }
 
 void UltraProteusAudioProcessor::loadPrimarySample(const juce::File& wavFile) {
-    if (!readWavFile(wavFile, primarySampleData, primarySampleRate, primarySampleLoop, primarySampleRoot)) return;
+    if (!readWavFile(wavFile, primarySampleDataL, primarySampleDataR, primarySampleRate, primarySampleLoop, primarySampleRoot)) return;
     primarySampleName = wavFile.getFileName();
     primarySamplePath = wavFile.getFullPathName();
-    for (auto& v : voices) v.setPrimarySample(&primarySampleData, primarySampleRate, primarySampleRoot, primarySampleLoop);
+    const auto* rPtr = primarySampleDataR.empty() ? nullptr : &primarySampleDataR;
+    for (auto& v : voices) v.setPrimarySample(&primarySampleDataL, primarySampleRate, primarySampleRoot, primarySampleLoop, rPtr);
 }
 
 void UltraProteusAudioProcessor::loadSecondarySample(const juce::File& wavFile) {
-    if (!readWavFile(wavFile, secondarySampleData, secondarySampleRate, secondarySampleLoop, secondarySampleRoot)) return;
+    if (!readWavFile(wavFile, secondarySampleDataL, secondarySampleDataR, secondarySampleRate, secondarySampleLoop, secondarySampleRoot)) return;
     secondarySampleName = wavFile.getFileName();
     secondarySamplePath = wavFile.getFullPathName();
-    for (auto& v : voices) v.setSecondarySample(&secondarySampleData, secondarySampleRate, secondarySampleRoot, secondarySampleLoop);
+    const auto* rPtr = secondarySampleDataR.empty() ? nullptr : &secondarySampleDataR;
+    for (auto& v : voices) v.setSecondarySample(&secondarySampleDataL, secondarySampleRate, secondarySampleRoot, secondarySampleLoop, rPtr);
 }
 
 void UltraProteusAudioProcessor::clearPrimarySample() {
-    primarySampleData.clear();
+    primarySampleDataL.clear();
+    primarySampleDataR.clear();
     primarySampleName = "(empty)"; primarySampleLoop = {}; primarySampleRoot = 60.0;
     primarySamplePath.clear();
     for (auto& v : voices) v.setPrimarySample(nullptr);
 }
 
 void UltraProteusAudioProcessor::clearSecondarySample() {
-    secondarySampleData.clear();
+    secondarySampleDataL.clear();
+    secondarySampleDataR.clear();
     secondarySampleName = "(empty)"; secondarySampleLoop = {}; secondarySampleRoot = 60.0;
     secondarySamplePath.clear();
     for (auto& v : voices) v.setSecondarySample(nullptr);
