@@ -9,22 +9,22 @@
 ## Screenshots (v1.0.0 — All 10 Tabs)
 
 ### 1. LAYERS — Dual Z-Plane Filters & Envelopes
-[screenshots/1-LAYERS.jpg]
+[screenshots/1-LAYERS.PNG]
 
 ### 2. VOICE — Polyphonic Portamento & Crossfade
-[screenshots/2-VOICE.jpg]
+[screenshots/2-VOICE.PNG]
 
 ### 3. CTRL — Pitch Bend, Pressure, MIDI A-D, Footswitches & Velocity Curves
-[screenshots/3-CTRL.jpg]
+[screenshots/3-CTRL.PNG]
 
 ### 4. LFOs — Dual 5-Waveform LFO Engine
-[screenshots/4-LFOS.jpg]
+[screenshots/4-LFOS.PNG]
 
 ### 5. FGs — Dual 8-Segment Function Generators (63 Shapes)
 [screenshots/5-FGS.PNG]
 
 ### 6. SAMPLES — Tuning, Double+Detune & Embedded `smpl` Loops
-[screenshots/6-SAMPLES.jpg]
+[screenshots/6-SAMPLES.PNG]
 
 ### 7. MATRIX — Full Note-On & Realtime Modulation Matrix
 [screenshots/7-MATRIX.PNG]
@@ -33,7 +33,7 @@
 [screenshots/8-FX.PNG]
 
 ### 9. SCOPES — Auto-Gain Scope, Envelopes, FGs & 14-Pole Response
-[screenshots/9-SCOPES.jpg]
+[screenshots/9-SCOPES.PNG]
 
 ### 10. PRESETS — `.up94` Preset Library & WAV Bundling
 [screenshots/10-PRESETS.PNG]
