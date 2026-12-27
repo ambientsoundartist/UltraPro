@@ -326,16 +326,16 @@ UltraProteusAudioProcessorEditor::UltraProteusAudioProcessorEditor(UltraProteusA
     updateTabVisibility();
 
     // Lay out all child widgets at fixed base coordinates inside `content`
-    tabLayersBtn.setBounds (28,  70, 52, 22);
-    tabVoiceBtn.setBounds  (83,  70, 48, 22);
-    tabCtrlBtn.setBounds   (134, 70, 42, 22);
-    tabLFOsBtn.setBounds   (179, 70, 38, 22);
-    tabFGBtn.setBounds     (220, 70, 32, 22);
-    tabSamplesBtn.setBounds(255, 70, 60, 22);
-    tabCordsBtn.setBounds  (318, 70, 52, 22);
-    tabFXBtn.setBounds     (373, 70, 30, 22);
-    tabScopesBtn.setBounds (406, 70, 52, 22);
-    tabPresetsBtn.setBounds(461, 70, 58, 22);
+    tabLayersBtn.setBounds (28,  70, 48, 22);
+    tabVoiceBtn.setBounds  (78,  70, 44, 22);
+    tabCtrlBtn.setBounds   (124, 70, 38, 22);
+    tabLFOsBtn.setBounds   (164, 70, 36, 22);
+    tabFGBtn.setBounds     (202, 70, 30, 22);
+    tabSamplesBtn.setBounds(234, 70, 56, 22);
+    tabCordsBtn.setBounds  (292, 70, 48, 22);
+    tabFXBtn.setBounds     (342, 70, 28, 22);
+    tabScopesBtn.setBounds (372, 70, 48, 22);
+    tabPresetsBtn.setBounds(422, 70, 56, 22);
     tabVoiceBtn.setButtonText("VOICE");
     tabCtrlBtn.setButtonText("CTRL");
     tabLFOsBtn.setButtonText("LFOs");
@@ -757,7 +757,7 @@ void UltraProteusAudioProcessorEditor::paintFaceplate(juce::Graphics& g) {
     g.drawText("Pro", 98, 20, 62, 32, juce::Justification::centredLeft);
     g.setColour(juce::Colour(0xff9aa1aa));
     g.setFont(juce::FontOptions(9.5f, juce::Font::bold));
-    g.drawText("Z-PLANE v0.9.12  //  OPEN SOURCE", 28, 50, 180, 12, juce::Justification::centredLeft);
+    g.drawText("Z-PLANE v0.9.13  //  OPEN SOURCE", 28, 50, 180, 12, juce::Justification::centredLeft);
 
     // 3. Authentic Recessed 16x2 Backlit Lime-Green LCD in Center of Header
     const int priIdx = static_cast<int>(processor.getAPVTS().getRawParameterValue("priCube")->load());
