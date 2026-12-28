@@ -2,7 +2,7 @@
 
 **Crafted in collaboration by Audio Artisan × Gemini**
 
-**UltraPro** is an open-source, clean-room **C++20 / JUCE 8** VST3 & Standalone software synthesizer inspired by the **1994 E-mu UltraProteus (Model 9053)** and its iconic Morpheus Z-Plane filter architecture. It pairs dual user-loadable true-stereo WAV sample layers with all **289 Z-Plane filter topologies (`F000–F288`)**, deep Note-On & Realtime modulation routing, dual 8-segment Function Generators, polyphonic portamento, crossfade/cross-switch, expression/footswitch control, and a dual digital FX A/B suite.
+**UltraPro** is an open-source, clean-room **C++20 / JUCE 8** VST3 software synthesizer inspired by the **1994 E-mu UltraProteus (Model 9053)** and its iconic Morpheus Z-Plane filter architecture. It pairs dual user-loadable true-stereo WAV sample layers with all **289 Z-Plane filter topologies (`F000–F288`)**, deep Note-On & Realtime modulation routing, dual 8-segment Function Generators, polyphonic portamento, crossfade/cross-switch, expression/footswitch control, and a dual digital FX A/B suite.
 
 > **Clean-Room & Open-Source Notice:** UltraPro contains **zero** proprietary E-mu ROM samples, SysEx dumps, or H-chip coefficient tables. All DSP, filters, effects, envelopes, and UI assets are original clean-room implementations.
 
