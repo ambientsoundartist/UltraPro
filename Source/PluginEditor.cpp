@@ -205,7 +205,7 @@ UltraProteusAudioProcessorEditor::UltraProteusAudioProcessorEditor(UltraProteusA
         const int idx = priExbBox.getSelectedId() - 1;
         if (idx >= 0 && processor.isPrimaryExb()) {
             processor.setPrimaryExbPreset(idx);
-            priLayer.fileLabel.setText(processor.getPrimarySampleName(), juce::dontSendNotification);
+            pri.fileLabel.setText(processor.getPrimarySampleName(), juce::dontSendNotification);
             content.repaint();
         }
     };
@@ -213,18 +213,18 @@ UltraProteusAudioProcessorEditor::UltraProteusAudioProcessorEditor(UltraProteusA
         const int idx = secExbBox.getSelectedId() - 1;
         if (idx >= 0 && processor.isSecondaryExb()) {
             processor.setSecondaryExbPreset(idx);
-            secLayer.fileLabel.setText(processor.getSecondarySampleName(), juce::dontSendNotification);
+            sec.fileLabel.setText(processor.getSecondarySampleName(), juce::dontSendNotification);
             content.repaint();
         }
     };
     priAutoTuneBtn.onClick = [this] {
         processor.setPrimaryAutoRemap(priAutoTuneBtn.getToggleState());
-        priLayer.fileLabel.setText(processor.getPrimarySampleName(), juce::dontSendNotification);
+        pri.fileLabel.setText(processor.getPrimarySampleName(), juce::dontSendNotification);
         content.repaint();
     };
     secAutoTuneBtn.onClick = [this] {
         processor.setSecondaryAutoRemap(secAutoTuneBtn.getToggleState());
-        secLayer.fileLabel.setText(processor.getSecondarySampleName(), juce::dontSendNotification);
+        sec.fileLabel.setText(processor.getSecondarySampleName(), juce::dontSendNotification);
         content.repaint();
     };
     syncExbControls();
