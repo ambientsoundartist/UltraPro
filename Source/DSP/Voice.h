@@ -1,6 +1,7 @@
 #pragma once
 
 #include "SampleOscillator.h"
+#include "MultiSample.h"
 #include "ZPlaneFilter.h"
 #include "FunctionGenerator.h"
 #include "Envelopes.h"
@@ -146,9 +147,26 @@ public:
         lfo2Gen.prepare(sampleRate);
     }
 
+    void setPrimaryMultiSample(const MultiSample* ms) noexcept {
+        priMulti = ms;
+        if (ms == nullptr || ms->isEmpty()) {
+            priOsc.clearSample();
+            priOsc2.clearSample();
+        }
+    }
+
+    void setSecondaryMultiSample(const MultiSample* ms) noexcept {
+        secMulti = ms;
+        if (ms == nullptr || ms->isEmpty()) {
+            secOsc.clearSample();
+            secOsc2.clearSample();
+        }
+    }
+
     void setPrimarySample(const std::vector<float>* dataL, double sourceSampleRate = 44100.0,
                           double rootMidiNote = 60.0, const SampleLoopInfo& loop = {},
                           const std::vector<float>* dataR = nullptr) noexcept {
+        priMulti = nullptr;
         if (dataL != nullptr && !dataL->empty()) {
             priOsc.setSample(dataL, sourceSampleRate, rootMidiNote, loop, dataR);
             priOsc2.setSample(dataL, sourceSampleRate, rootMidiNote, loop, dataR);
@@ -161,6 +179,7 @@ public:
     void setSecondarySample(const std::vector<float>* dataL, double sourceSampleRate = 44100.0,
                             double rootMidiNote = 60.0, const SampleLoopInfo& loop = {},
                             const std::vector<float>* dataR = nullptr) noexcept {
+        secMulti = nullptr;
         if (dataL != nullptr && !dataL->empty()) {
             secOsc.setSample(dataL, sourceSampleRate, rootMidiNote, loop, dataR);
             secOsc2.setSample(dataL, sourceSampleRate, rootMidiNote, loop, dataR);
@@ -272,23 +291,57 @@ public:
             secPortElapsed = 0.0f;
         }
 
+        // v1.1.0 MultiSample zone lookup (zero extra per-sample CPU; 1-zone WAVs match v1.0.0)
+        const int vel127 = std::clamp(static_cast<int>(std::llround(vel01 * 127.0f)), 0, 127);
+        priZoneGain = 1.0f; priZonePan = 0.0f;
+        secZoneGain = 1.0f; secZonePan = 0.0f;
+        float priZoneTune = 0.0f, secZoneTune = 0.0f;
+
         // Sample Start* Note-On modulation
         const float bothStartN = sumN(NoteOnDest::SampleStart);
         SamplePlayParams priSmp = vp.primary.sample;
         priSmp.startOffset01 = std::clamp(priSmp.startOffset01 + bothStartN + sumN(NoteOnDest::PriSampleStart), 0.0f, 0.99f);
+        if (priMulti != nullptr && !priMulti->isEmpty()) {
+            const SampleZone* z = priMulti->findZone(midiNote, vel127);
+            if (z != nullptr) {
+                priOsc.setSample(&z->dataL, z->sampleRate, z->rootMidiNote, z->loop, z->isStereo() ? &z->dataR : nullptr);
+                priOsc2.setSample(&z->dataL, z->sampleRate, z->rootMidiNote, z->loop, z->isStereo() ? &z->dataR : nullptr);
+                priZoneGain = z->gainLinear;
+                priZonePan  = z->panOffset;
+                priZoneTune = z->tuneCents;
+                if (z->hasExplicitLoopMode && !z->loopEnabledOverride) priSmp.loopEnabled = false;
+            } else {
+                priOsc.clearSample();
+                priOsc2.clearSample();
+            }
+        }
         priDoubleActive = (priSmp.doubleDetune > 0);
         const float priDetuneCents = priDoubleActive ? static_cast<float>(priSmp.doubleDetune) * 1.5f : 0.0f;
-        priOsc.noteOn(static_cast<float>(midiNote), priSmp, -priDetuneCents);
+        priOsc.noteOn(static_cast<float>(midiNote), priSmp, priZoneTune - priDetuneCents);
         if (priDoubleActive)
-            priOsc2.noteOn(static_cast<float>(midiNote), priSmp, +priDetuneCents);
+            priOsc2.noteOn(static_cast<float>(midiNote), priSmp, priZoneTune + priDetuneCents);
 
         SamplePlayParams secSmp = vp.secondary.sample;
         secSmp.startOffset01 = std::clamp(secSmp.startOffset01 + bothStartN + sumN(NoteOnDest::SecSampleStart), 0.0f, 0.99f);
+        if (secMulti != nullptr && !secMulti->isEmpty()) {
+            const SampleZone* z = secMulti->findZone(midiNote, vel127);
+            if (z != nullptr) {
+                secOsc.setSample(&z->dataL, z->sampleRate, z->rootMidiNote, z->loop, z->isStereo() ? &z->dataR : nullptr);
+                secOsc2.setSample(&z->dataL, z->sampleRate, z->rootMidiNote, z->loop, z->isStereo() ? &z->dataR : nullptr);
+                secZoneGain = z->gainLinear;
+                secZonePan  = z->panOffset;
+                secZoneTune = z->tuneCents;
+                if (z->hasExplicitLoopMode && !z->loopEnabledOverride) secSmp.loopEnabled = false;
+            } else {
+                secOsc.clearSample();
+                secOsc2.clearSample();
+            }
+        }
         secDoubleActive = (secSmp.doubleDetune > 0);
         const float secDetuneCents = secDoubleActive ? static_cast<float>(secSmp.doubleDetune) * 1.5f : 0.0f;
-        secOsc.noteOn(static_cast<float>(midiNote), secSmp, -secDetuneCents);
+        secOsc.noteOn(static_cast<float>(midiNote), secSmp, secZoneTune - secDetuneCents);
         if (secDoubleActive)
-            secOsc2.noteOn(static_cast<float>(midiNote), secSmp, +secDetuneCents);
+            secOsc2.noteOn(static_cast<float>(midiNote), secSmp, secZoneTune + secDetuneCents);
 
         const float bothToneN   = sumN(NoteOnDest::Tone);
         const float bothFreqN   = sumN(NoteOnDest::FilterFreq);
@@ -578,14 +631,14 @@ public:
 
         const float priVolMul = std::clamp(1.0f + latchedPriVolMod + sumR(RealtimeDest::PriVolume), 0.0f, 2.0f);
         const float secVolMul = std::clamp(1.0f + latchedSecVolMod + sumR(RealtimeDest::SecVolume), 0.0f, 2.0f);
-        const float g1 = (1.0f - mix) * velocity * vp.masterGain * ampMod * priVolMul;
-        const float g2 = mix * velocity * vp.masterGain * ampMod * secVolMul;
+        const float g1 = (1.0f - mix) * velocity * vp.masterGain * ampMod * priVolMul * priZoneGain;
+        const float g2 = mix * velocity * vp.masterGain * ampMod * secVolMul * secZoneGain;
         // True stereo equal-power balance per layer (preserves full L/R stereo image at center pan)
         constexpr float kHalfPi = 1.5707963267948966f;
         constexpr float kSqrt2  = 1.4142135623730950f;
         const float bothPanR = sumR(RealtimeDest::Pan);
-        const float a1 = (std::clamp(vp.primary.sample.pan   + latchedPriPanMod + bothPanR + sumR(RealtimeDest::PriPan), -1.0f, 1.0f) * 0.5f + 0.5f) * kHalfPi;
-        const float a2 = (std::clamp(vp.secondary.sample.pan + latchedSecPanMod + bothPanR + sumR(RealtimeDest::SecPan), -1.0f, 1.0f) * 0.5f + 0.5f) * kHalfPi;
+        const float a1 = (std::clamp(vp.primary.sample.pan   + priZonePan + latchedPriPanMod + bothPanR + sumR(RealtimeDest::PriPan), -1.0f, 1.0f) * 0.5f + 0.5f) * kHalfPi;
+        const float a2 = (std::clamp(vp.secondary.sample.pan + secZonePan + latchedSecPanMod + bothPanR + sumR(RealtimeDest::SecPan), -1.0f, 1.0f) * 0.5f + 0.5f) * kHalfPi;
         outL = (out1L * g1) * (std::cos(a1) * kSqrt2) + (out2L * g2) * (std::cos(a2) * kSqrt2);
         outR = (out1R * g1) * (std::sin(a1) * kSqrt2) + (out2R * g2) * (std::sin(a2) * kSqrt2);
     }
@@ -627,6 +680,11 @@ private:
     float priPortStartOffset = 0.0f, priPortDur = 0.0f, priPortElapsed = 0.0f;
     float secPortStartOffset = 0.0f, secPortDur = 0.0f, secPortElapsed = 0.0f;
     int   priPortShape = 0, secPortShape = 0;
+
+    const MultiSample* priMulti = nullptr;
+    const MultiSample* secMulti = nullptr;
+    float priZoneGain = 1.0f, priZonePan = 0.0f;
+    float secZoneGain = 1.0f, secZonePan = 0.0f;
 
     SampleOscillator priOsc;
     SampleOscillator priOsc2;

@@ -86,6 +86,10 @@ public:
     juce::String getSecondarySamplePath() const { return secondarySamplePath; }
     up94::SampleLoopInfo getPrimarySampleLoop() const noexcept { return primarySampleLoop; }
     up94::SampleLoopInfo getSecondarySampleLoop() const noexcept { return secondarySampleLoop; }
+    int getPrimaryZoneCount() const noexcept { return static_cast<int>(primaryMulti.size()); }
+    int getSecondaryZoneCount() const noexcept { return static_cast<int>(secondaryMulti.size()); }
+    std::vector<up94::ZoneRangeView> getPrimaryZoneRanges() const { return primaryMulti.getZoneRanges(); }
+    std::vector<up94::ZoneRangeView> getSecondaryZoneRanges() const { return secondaryMulti.getZoneRanges(); }
 
 private:
     static juce::AudioProcessorValueTreeState::ParameterLayout createParams();
@@ -93,6 +97,7 @@ private:
     void syncFGsFromAPVTS();
     bool readWavFile(const juce::File& wavFile, std::vector<float>& destL, std::vector<float>& destR,
                      double& outSampleRate, up94::SampleLoopInfo& outLoop, double& outRootNote);
+    bool readSfzFile(const juce::File& sfzFile, up94::MultiSample& outMs, up94::SampleLoopInfo& firstLoop);
 
     juce::AudioProcessorValueTreeState apvts;
     up94::ZPlaneCubeLibrary cubeLibrary;
@@ -113,10 +118,8 @@ private:
     up94::DualEffects dualFX;
     PresetManager presetManager;
 
-    std::vector<float> primarySampleDataL;
-    std::vector<float> primarySampleDataR;
-    std::vector<float> secondarySampleDataL;
-    std::vector<float> secondarySampleDataR;
+    up94::MultiSample primaryMulti;
+    up94::MultiSample secondaryMulti;
     double primarySampleRate = 44100.0;
     double secondarySampleRate = 44100.0;
     double primarySampleRoot = 60.0;

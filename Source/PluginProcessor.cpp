@@ -361,36 +361,132 @@ bool UltraProteusAudioProcessor::readWavFile(const juce::File& wavFile, std::vec
     return true;
 }
 
-void UltraProteusAudioProcessor::loadPrimarySample(const juce::File& wavFile) {
-    if (!readWavFile(wavFile, primarySampleDataL, primarySampleDataR, primarySampleRate, primarySampleLoop, primarySampleRoot)) return;
-    primarySampleName = wavFile.getFileName();
-    primarySamplePath = wavFile.getFullPathName();
-    const auto* rPtr = primarySampleDataR.empty() ? nullptr : &primarySampleDataR;
-    for (auto& v : voices) v.setPrimarySample(&primarySampleDataL, primarySampleRate, primarySampleRoot, primarySampleLoop, rPtr);
+bool UltraProteusAudioProcessor::readSfzFile(const juce::File& sfzFile, up94::MultiSample& outMs,
+                                             up94::SampleLoopInfo& firstLoop) {
+    if (!sfzFile.existsAsFile()) return false;
+    const std::string text = sfzFile.loadFileAsString().toStdString();
+    const auto specs = up94::MultiSample::parseSfzText(text);
+    if (specs.empty()) return false;
+
+    const juce::File baseDir = sfzFile.getParentDirectory();
+    struct CachedWav {
+        std::vector<float> L, R;
+        double sr = 44100.0;
+        double root = 60.0;
+        up94::SampleLoopInfo loop{};
+    };
+    std::vector<std::pair<juce::String, CachedWav>> cache;
+    auto loadCached = [&](const juce::File& f) -> const CachedWav* {
+        const juce::String key = f.getFullPathName();
+        for (const auto& kv : cache) if (kv.first == key) return &kv.second;
+        CachedWav cw;
+        if (!readWavFile(f, cw.L, cw.R, cw.sr, cw.loop, cw.root)) return nullptr;
+        cache.emplace_back(key, std::move(cw));
+        return &cache.back().second;
+    };
+
+    outMs.clear();
+    firstLoop = {};
+    bool gotLoop = false;
+    for (const auto& r : specs) {
+        juce::File wf(juce::String(r.samplePath));
+        if (!wf.existsAsFile())
+            wf = baseDir.getChildFile(juce::String(r.samplePath));
+        if (!wf.existsAsFile()) continue;
+        const CachedWav* cw = loadCached(wf);
+        if (cw == nullptr) continue;
+
+        up94::SampleZone z;
+        z.dataL = cw->L;
+        z.dataR = cw->R;
+        z.sampleRate = cw->sr;
+        z.rootMidiNote = (r.pitchKeyCenter >= 0) ? static_cast<double>(r.pitchKeyCenter) : cw->root;
+        z.loKey = std::min(r.loKey, r.hiKey);
+        z.hiKey = std::max(r.loKey, r.hiKey);
+        z.loVel = std::min(r.loVel, r.hiVel);
+        z.hiVel = std::max(r.loVel, r.hiVel);
+        z.tuneCents = r.tuneCents + r.transposeSt * 100.0f;
+        z.gainLinear = std::pow(10.0f, r.volumeDb / 20.0f);
+        z.panOffset = std::clamp(r.panPct / 100.0f, -1.0f, 1.0f);
+        z.hasExplicitLoopMode = r.hasLoopMode;
+        z.loopEnabledOverride = r.loopEnabled;
+        z.loop = cw->loop;
+        if (r.hasLoopStart && r.hasLoopEnd && r.loopEndIncl > r.loopStart) {
+            const size_t le = std::min(r.loopEndIncl + 1, z.dataL.size());
+            if (r.loopStart < le && (le - r.loopStart) >= 2) {
+                z.loop.hasLoop = true;
+                z.loop.loopStart = r.loopStart;
+                z.loop.loopEnd = le;
+                z.loop.loopType = 0;
+            }
+        }
+        if (r.hasLoopMode && !r.loopEnabled)
+            z.loop.hasLoop = false;
+        z.name = wf.getFileName().toStdString();
+        if (!gotLoop && z.loop.hasLoop) { firstLoop = z.loop; gotLoop = true; }
+        outMs.addZone(std::move(z));
+    }
+    return !outMs.isEmpty();
 }
 
-void UltraProteusAudioProcessor::loadSecondarySample(const juce::File& wavFile) {
-    if (!readWavFile(wavFile, secondarySampleDataL, secondarySampleDataR, secondarySampleRate, secondarySampleLoop, secondarySampleRoot)) return;
-    secondarySampleName = wavFile.getFileName();
-    secondarySamplePath = wavFile.getFullPathName();
-    const auto* rPtr = secondarySampleDataR.empty() ? nullptr : &secondarySampleDataR;
-    for (auto& v : voices) v.setSecondarySample(&secondarySampleDataL, secondarySampleRate, secondarySampleRoot, secondarySampleLoop, rPtr);
+void UltraProteusAudioProcessor::loadPrimarySample(const juce::File& file) {
+    if (file.hasFileExtension(".sfz")) {
+        up94::MultiSample loaded;
+        up94::SampleLoopInfo lp{};
+        if (!readSfzFile(file, loaded, lp)) return;
+        primaryMulti = std::move(loaded);
+        primarySampleLoop = lp;
+        primarySampleName = file.getFileName() + " (" + juce::String(static_cast<int>(primaryMulti.size())) + "z)";
+        primarySamplePath = file.getFullPathName();
+    } else {
+        up94::SampleZone z;
+        if (!readWavFile(file, z.dataL, z.dataR, z.sampleRate, z.loop, z.rootMidiNote)) return;
+        primarySampleRate = z.sampleRate;
+        primarySampleRoot = z.rootMidiNote;
+        primarySampleLoop = z.loop;
+        z.name = file.getFileName().toStdString();
+        primaryMulti.setSingleZone(std::move(z));
+        primarySampleName = file.getFileName();
+        primarySamplePath = file.getFullPathName();
+    }
+    for (auto& v : voices) v.setPrimaryMultiSample(&primaryMulti);
+}
+
+void UltraProteusAudioProcessor::loadSecondarySample(const juce::File& file) {
+    if (file.hasFileExtension(".sfz")) {
+        up94::MultiSample loaded;
+        up94::SampleLoopInfo lp{};
+        if (!readSfzFile(file, loaded, lp)) return;
+        secondaryMulti = std::move(loaded);
+        secondarySampleLoop = lp;
+        secondarySampleName = file.getFileName() + " (" + juce::String(static_cast<int>(secondaryMulti.size())) + "z)";
+        secondarySamplePath = file.getFullPathName();
+    } else {
+        up94::SampleZone z;
+        if (!readWavFile(file, z.dataL, z.dataR, z.sampleRate, z.loop, z.rootMidiNote)) return;
+        secondarySampleRate = z.sampleRate;
+        secondarySampleRoot = z.rootMidiNote;
+        secondarySampleLoop = z.loop;
+        z.name = file.getFileName().toStdString();
+        secondaryMulti.setSingleZone(std::move(z));
+        secondarySampleName = file.getFileName();
+        secondarySamplePath = file.getFullPathName();
+    }
+    for (auto& v : voices) v.setSecondaryMultiSample(&secondaryMulti);
 }
 
 void UltraProteusAudioProcessor::clearPrimarySample() {
-    primarySampleDataL.clear();
-    primarySampleDataR.clear();
+    primaryMulti.clear();
     primarySampleName = "(empty)"; primarySampleLoop = {}; primarySampleRoot = 60.0;
     primarySamplePath.clear();
-    for (auto& v : voices) v.setPrimarySample(nullptr);
+    for (auto& v : voices) v.setPrimaryMultiSample(nullptr);
 }
 
 void UltraProteusAudioProcessor::clearSecondarySample() {
-    secondarySampleDataL.clear();
-    secondarySampleDataR.clear();
+    secondaryMulti.clear();
     secondarySampleName = "(empty)"; secondarySampleLoop = {}; secondarySampleRoot = 60.0;
     secondarySamplePath.clear();
-    for (auto& v : voices) v.setSecondarySample(nullptr);
+    for (auto& v : voices) v.setSecondaryMultiSample(nullptr);
 }
 
 void UltraProteusAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midiMessages) {

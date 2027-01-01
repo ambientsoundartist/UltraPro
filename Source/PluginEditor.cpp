@@ -495,7 +495,7 @@ void UltraProteusAudioProcessorEditor::setupLayer(LayerWidgets& lw, const juce::
     buttonAtts.push_back(std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment>(
         apvts, prefix + "Reverse", lw.revBtn));
 
-    lw.loadBtn.setButtonText(isPrimary ? "LOAD PRI WAV" : "LOAD SEC WAV");
+    lw.loadBtn.setButtonText(isPrimary ? "LOAD PRI WAV/SFZ" : "LOAD SEC WAV/SFZ");
     content.addAndMakeVisible(lw.loadBtn);
     content.addAndMakeVisible(lw.clearBtn);
     lw.fileLabel.setText(isPrimary ? processor.getPrimarySampleName() : processor.getSecondarySampleName(),
@@ -506,7 +506,7 @@ void UltraProteusAudioProcessorEditor::setupLayer(LayerWidgets& lw, const juce::
 
     lw.loadBtn.onClick = [this, &lw, isPrimary] {
         auto title = isPrimary ? "Select Primary WAV sample" : "Select Secondary WAV sample";
-        auto chooser = std::make_shared<juce::FileChooser>(title, juce::File{}, "*.wav");
+        auto chooser = std::make_shared<juce::FileChooser>(title, juce::File{}, "*.wav;*.sfz");
         chooser->launchAsync(juce::FileBrowserComponent::openMode, [this, &lw, isPrimary, chooser](const juce::FileChooser& fc) {
             auto f = fc.getResult();
             if (f.existsAsFile()) {
@@ -759,7 +759,7 @@ void UltraProteusAudioProcessorEditor::paintFaceplate(juce::Graphics& g) {
     g.drawText("Pro", 98, 20, 62, 32, juce::Justification::centredLeft);
     g.setColour(juce::Colour(0xff9aa1aa));
     g.setFont(juce::FontOptions(9.5f, juce::Font::bold));
-    g.drawText("Z-PLANE v1.0.0  //  OPEN SOURCE", 28, 50, 180, 12, juce::Justification::centredLeft);
+    g.drawText("Z-PLANE v1.1.0  //  OPEN SOURCE", 28, 50, 180, 12, juce::Justification::centredLeft);
 
     // 3. Authentic Recessed 16x2 Backlit Lime-Green LCD in Center of Header
     const int priIdx = static_cast<int>(processor.getAPVTS().getRawParameterValue("priCube")->load());
@@ -1055,10 +1055,37 @@ void UltraProteusAudioProcessorEditor::paintFaceplate(juce::Graphics& g) {
 
         drawSmpCard(110, "PRIMARY SAMPLE CONTROLS",   processor.getPrimarySampleName(),   processor.getPrimarySampleLoop(),   juce::Colour(0xff76f51b));
         drawSmpCard(304, "SECONDARY SAMPLE CONTROLS", processor.getSecondarySampleName(), processor.getSecondarySampleLoop(), juce::Colour(0xff5cc9f5));
+
+        auto drawZoneMap = [&](int yTop, const std::vector<up94::ZoneRangeView>& zones, juce::Colour col) {
+            const float zx = 564.0f, zy = static_cast<float>(yTop + 152), zw = 294.0f, zh = 18.0f;
+            g.setColour(juce::Colour(0xff0b120d));
+            g.fillRoundedRectangle(zx, zy, zw, zh, 3.0f);
+            g.setColour(juce::Colour(0x28ffffff));
+            g.drawRoundedRectangle(zx, zy, zw, zh, 3.0f, 0.8f);
+            if (zones.empty()) {
+                g.setColour(juce::Colour(0xff6b727c));
+                g.setFont(juce::FontOptions(8.5f));
+                g.drawText("KEY MAP: EMPTY", static_cast<int>(zx), static_cast<int>(zy), static_cast<int>(zw), static_cast<int>(zh), juce::Justification::centred);
+                return;
+            }
+            for (const auto& z : zones) {
+                const float x0 = zx + 2.0f + (z.loKey / 127.0f) * (zw - 4.0f);
+                const float x1 = zx + 2.0f + ((z.hiKey + 1) / 128.0f) * (zw - 4.0f);
+                const float y0 = zy + 2.0f + (1.0f - z.hiVel / 127.0f) * (zh - 4.0f);
+                const float y1 = zy + 2.0f + (1.0f - z.loVel / 127.0f) * (zh - 4.0f);
+                g.setColour(col.withAlpha(0.50f));
+                g.fillRect(x0, y0, std::max(1.5f, x1 - x0 - 0.5f), std::max(2.0f, y1 - y0));
+                g.setColour(col.withAlpha(0.95f));
+                g.drawRect(x0, y0, std::max(1.5f, x1 - x0 - 0.5f), std::max(2.0f, y1 - y0), 0.7f);
+            }
+        };
+        drawZoneMap(110, processor.getPrimaryZoneRanges(),   juce::Colour(0xff76f51b));
+        drawZoneMap(304, processor.getSecondaryZoneRanges(), juce::Colour(0xff5cc9f5));
+
         drawPanel(20.0f, 496.0f, 860.0f, 60.0f);
         g.setColour(juce::Colour(0xffcfd4da));
         g.setFont(juce::FontOptions(10.5f));
-        g.drawText("TIP:  Load the same WAV on both layers, pan Primary left (-0.7) & Secondary right (+0.7), offset Secondary Start* slightly, or flip Reverse for huge stereo pads!",
+        g.drawText("TIP:  Load any single .WAV OR a multi-zone .SFZ instrument (convert Emulator X .exb/.ebl banks via free ConvertWithMoss) on either layer!",
                    36, 514, 828, 24, juce::Justification::centred);
     } else if (activeTab == 8) {
         // VOICE tab: Portamento (Rate, Shape with live curve plot, Mode) + future Voice expansion card
