@@ -112,6 +112,13 @@ private:
     };
     SampleCtrlWidgets priSmp, secSmp;
 
+    // v1.2.0 Direct Emulator X (.exb) preset selector + Auto-Tune pitch remap (SAMPLES tab)
+    juce::ComboBox priExbBox, secExbBox;
+    juce::ToggleButton priAutoTuneBtn { "AUTO-TUNE" };
+    juce::ToggleButton secAutoTuneBtn { "AUTO-TUNE" };
+    juce::String lastPriExbPath, lastSecExbPath;
+    void syncExbControls();
+
     // v0.9.6 VOICE tab: Portamento (Rate, Shape, Mode)
     juce::Slider   priPortRate, secPortRate;
     juce::ComboBox priPortShapeBox, secPortShapeBox, portModeBox;

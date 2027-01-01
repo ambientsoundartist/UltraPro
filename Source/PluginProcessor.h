@@ -3,6 +3,7 @@
 #include <juce_audio_processors/juce_audio_processors.h>
 #include <juce_audio_formats/juce_audio_formats.h>
 #include "DSP/Voice.h"
+#include "DSP/ExbLoader.h"
 #include "DSP/ZPlaneCubeLibrary.h"
 #include "DSP/DualEffects.h"
 #include "PresetManager.h"
@@ -91,6 +92,22 @@ public:
     std::vector<up94::ZoneRangeView> getPrimaryZoneRanges() const { return primaryMulti.getZoneRanges(); }
     std::vector<up94::ZoneRangeView> getSecondaryZoneRanges() const { return secondaryMulti.getZoneRanges(); }
 
+    // v1.2.0 Direct Emulator X (.exb + SamplePool/*.ebl) controls
+    bool isPrimaryExb() const noexcept { return !primaryExbPresets.empty(); }
+    bool isSecondaryExb() const noexcept { return !secondaryExbPresets.empty(); }
+    const std::vector<up94::ExbPresetInfo>& getPrimaryExbPresets() const noexcept { return primaryExbPresets; }
+    const std::vector<up94::ExbPresetInfo>& getSecondaryExbPresets() const noexcept { return secondaryExbPresets; }
+    int getPrimaryExbPresetIndex() const noexcept { return primaryExbPresetIndex; }
+    int getSecondaryExbPresetIndex() const noexcept { return secondaryExbPresetIndex; }
+    void setPrimaryExbPreset(int presetIndex);
+    void setSecondaryExbPreset(int presetIndex);
+    bool getPrimaryAutoRemap() const noexcept { return primaryAutoRemap; }
+    bool getSecondaryAutoRemap() const noexcept { return secondaryAutoRemap; }
+    void setPrimaryAutoRemap(bool enabled);
+    void setSecondaryAutoRemap(bool enabled);
+    juce::String getPrimaryLoadError() const { return primaryLoadError; }
+    juce::String getSecondaryLoadError() const { return secondaryLoadError; }
+
 private:
     static juce::AudioProcessorValueTreeState::ParameterLayout createParams();
     void syncModMatrixFromAPVTS();
@@ -130,6 +147,15 @@ private:
     juce::String secondarySampleName { "(empty)" };
     juce::String primarySamplePath;
     juce::String secondarySamplePath;
+    juce::String primaryLoadError;
+    juce::String secondaryLoadError;
+
+    std::vector<up94::ExbPresetInfo> primaryExbPresets;
+    std::vector<up94::ExbPresetInfo> secondaryExbPresets;
+    int primaryExbPresetIndex = 0;
+    int secondaryExbPresetIndex = 0;
+    bool primaryAutoRemap = false;
+    bool secondaryAutoRemap = false;
 
     juce::AudioFormatManager formatManager;
 

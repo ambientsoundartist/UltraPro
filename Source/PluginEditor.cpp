@@ -194,6 +194,41 @@ UltraProteusAudioProcessorEditor::UltraProteusAudioProcessorEditor(UltraProteusA
     setupSmp(priSmp, "pri");
     setupSmp(secSmp, "sec");
 
+    // v1.2.0 EXB preset selectors & Auto-Tune pitch remap toggles
+    content.addAndMakeVisible(priExbBox);
+    content.addAndMakeVisible(secExbBox);
+    content.addAndMakeVisible(priAutoTuneBtn);
+    content.addAndMakeVisible(secAutoTuneBtn);
+    priAutoTuneBtn.setColour(juce::ToggleButton::textColourId, juce::Colour(0xff76f51b));
+    secAutoTuneBtn.setColour(juce::ToggleButton::textColourId, juce::Colour(0xff5cc9f5));
+    priExbBox.onChange = [this] {
+        const int idx = priExbBox.getSelectedId() - 1;
+        if (idx >= 0 && processor.isPrimaryExb()) {
+            processor.setPrimaryExbPreset(idx);
+            priLayer.fileLabel.setText(processor.getPrimarySampleName(), juce::dontSendNotification);
+            content.repaint();
+        }
+    };
+    secExbBox.onChange = [this] {
+        const int idx = secExbBox.getSelectedId() - 1;
+        if (idx >= 0 && processor.isSecondaryExb()) {
+            processor.setSecondaryExbPreset(idx);
+            secLayer.fileLabel.setText(processor.getSecondarySampleName(), juce::dontSendNotification);
+            content.repaint();
+        }
+    };
+    priAutoTuneBtn.onClick = [this] {
+        processor.setPrimaryAutoRemap(priAutoTuneBtn.getToggleState());
+        priLayer.fileLabel.setText(processor.getPrimarySampleName(), juce::dontSendNotification);
+        content.repaint();
+    };
+    secAutoTuneBtn.onClick = [this] {
+        processor.setSecondaryAutoRemap(secAutoTuneBtn.getToggleState());
+        secLayer.fileLabel.setText(processor.getSecondarySampleName(), juce::dontSendNotification);
+        content.repaint();
+    };
+    syncExbControls();
+
     // Setup v0.9.6 VOICE tab: Portamento
     auto mkPortKnob = [this, &apvts](juce::Slider& s, const juce::String& id) {
         s.setSliderStyle(juce::Slider::RotaryHorizontalVerticalDrag);
@@ -389,6 +424,10 @@ UltraProteusAudioProcessorEditor::UltraProteusAudioProcessorEditor(UltraProteusA
     };
     laySmp(priSmp, 110);
     laySmp(secSmp, 304);
+    priExbBox.setBounds(118, 514, 214, 24);
+    priAutoTuneBtn.setBounds(338, 514, 102, 24);
+    secExbBox.setBounds(546, 514, 214, 24);
+    secAutoTuneBtn.setBounds(766, 514, 102, 24);
 
     // LFOs tab layout
     lfo1ShapeBox.setBounds(48, 174, 180, 28);
@@ -495,7 +534,7 @@ void UltraProteusAudioProcessorEditor::setupLayer(LayerWidgets& lw, const juce::
     buttonAtts.push_back(std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment>(
         apvts, prefix + "Reverse", lw.revBtn));
 
-    lw.loadBtn.setButtonText(isPrimary ? "LOAD PRI WAV/SFZ" : "LOAD SEC WAV/SFZ");
+    lw.loadBtn.setButtonText(isPrimary ? "LOAD WAV/SFZ/EXB" : "LOAD WAV/SFZ/EXB");
     content.addAndMakeVisible(lw.loadBtn);
     content.addAndMakeVisible(lw.clearBtn);
     lw.fileLabel.setText(isPrimary ? processor.getPrimarySampleName() : processor.getSecondarySampleName(),
@@ -505,8 +544,8 @@ void UltraProteusAudioProcessorEditor::setupLayer(LayerWidgets& lw, const juce::
     content.addAndMakeVisible(lw.fileLabel);
 
     lw.loadBtn.onClick = [this, &lw, isPrimary] {
-        auto title = isPrimary ? "Select Primary WAV sample" : "Select Secondary WAV sample";
-        auto chooser = std::make_shared<juce::FileChooser>(title, juce::File{}, "*.wav;*.sfz");
+        auto title = isPrimary ? "Select Primary WAV, SFZ, or Emulator X EXB" : "Select Secondary WAV, SFZ, or Emulator X EXB";
+        auto chooser = std::make_shared<juce::FileChooser>(title, juce::File{}, "*.wav;*.sfz;*.exb");
         chooser->launchAsync(juce::FileBrowserComponent::openMode, [this, &lw, isPrimary, chooser](const juce::FileChooser& fc) {
             auto f = fc.getResult();
             if (f.existsAsFile()) {
@@ -517,6 +556,7 @@ void UltraProteusAudioProcessorEditor::setupLayer(LayerWidgets& lw, const juce::
                     processor.loadSecondarySample(f);
                     lw.fileLabel.setText(processor.getSecondarySampleName(), juce::dontSendNotification);
                 }
+                syncExbControls();
                 content.repaint();
             }
         });
@@ -530,6 +570,7 @@ void UltraProteusAudioProcessorEditor::setupLayer(LayerWidgets& lw, const juce::
             processor.clearSecondarySample();
             lw.fileLabel.setText(processor.getSecondarySampleName(), juce::dontSendNotification);
         }
+        syncExbControls();
         content.repaint();
     };
 
@@ -626,6 +667,31 @@ void UltraProteusAudioProcessorEditor::setupFGEditor(std::array<FGRow, 8>& rows,
     }
 }
 
+void UltraProteusAudioProcessorEditor::syncExbControls() {
+    auto fillBox = [](juce::ComboBox& box, const std::vector<up94::ExbPresetInfo>& presets, int selIdx) {
+        box.clear(juce::dontSendNotification);
+        for (const auto& p : presets) {
+            box.addItem(juce::String(p.index) + ": " + juce::String(p.name)
+                        + " (" + juce::String(p.totalZones) + "z)", p.index + 1);
+        }
+        if (!presets.empty())
+            box.setSelectedId(selIdx + 1, juce::dontSendNotification);
+    };
+    const juce::String pPath = processor.getPrimarySamplePath();
+    if (pPath != lastPriExbPath || (processor.isPrimaryExb() && priExbBox.getNumItems() == 0)) {
+        lastPriExbPath = pPath;
+        fillBox(priExbBox, processor.getPrimaryExbPresets(), processor.getPrimaryExbPresetIndex());
+    }
+    const juce::String sPath = processor.getSecondarySamplePath();
+    if (sPath != lastSecExbPath || (processor.isSecondaryExb() && secExbBox.getNumItems() == 0)) {
+        lastSecExbPath = sPath;
+        fillBox(secExbBox, processor.getSecondaryExbPresets(), processor.getSecondaryExbPresetIndex());
+    }
+    priAutoTuneBtn.setToggleState(processor.getPrimaryAutoRemap(), juce::dontSendNotification);
+    secAutoTuneBtn.setToggleState(processor.getSecondaryAutoRemap(), juce::dontSendNotification);
+    updateTabVisibility();
+}
+
 void UltraProteusAudioProcessorEditor::updateTabVisibility() {
     const bool showLayers = (activeTab == 0);
     const bool showCords  = (activeTab == 1);
@@ -664,6 +730,10 @@ void UltraProteusAudioProcessorEditor::updateTabVisibility() {
     };
     setSmpVis(priSmp, showSmp);
     setSmpVis(secSmp, showSmp);
+    priExbBox.setVisible(showSmp && processor.isPrimaryExb());
+    priAutoTuneBtn.setVisible(showSmp && processor.isPrimaryExb());
+    secExbBox.setVisible(showSmp && processor.isSecondaryExb());
+    secAutoTuneBtn.setVisible(showSmp && processor.isSecondaryExb());
     lfo1ShapeBox.setVisible(showLFOs); lfo2ShapeBox.setVisible(showLFOs);
     lfo1RateEdit.setVisible(showLFOs); lfo1Delay.setVisible(showLFOs); lfo1Var.setVisible(showLFOs); lfo1Amt.setVisible(showLFOs);
     lfo2RateEdit.setVisible(showLFOs); lfo2Delay.setVisible(showLFOs); lfo2Var.setVisible(showLFOs); lfo2Amt.setVisible(showLFOs);
@@ -759,7 +829,7 @@ void UltraProteusAudioProcessorEditor::paintFaceplate(juce::Graphics& g) {
     g.drawText("Pro", 98, 20, 62, 32, juce::Justification::centredLeft);
     g.setColour(juce::Colour(0xff9aa1aa));
     g.setFont(juce::FontOptions(9.5f, juce::Font::bold));
-    g.drawText("Z-PLANE v1.1.0  //  OPEN SOURCE", 28, 50, 180, 12, juce::Justification::centredLeft);
+    g.drawText("Z-PLANE v1.2.0  //  OPEN SOURCE", 28, 50, 180, 12, juce::Justification::centredLeft);
 
     // 3. Authentic Recessed 16x2 Backlit Lime-Green LCD in Center of Header
     const int priIdx = static_cast<int>(processor.getAPVTS().getRawParameterValue("priCube")->load());
@@ -1083,10 +1153,35 @@ void UltraProteusAudioProcessorEditor::paintFaceplate(juce::Graphics& g) {
         drawZoneMap(304, processor.getSecondaryZoneRanges(), juce::Colour(0xff5cc9f5));
 
         drawPanel(20.0f, 496.0f, 860.0f, 60.0f);
-        g.setColour(juce::Colour(0xffcfd4da));
-        g.setFont(juce::FontOptions(10.5f));
-        g.drawText("TIP:  Load any single .WAV OR a multi-zone .SFZ instrument (convert Emulator X .exb/.ebl banks via free ConvertWithMoss) on either layer!",
-                   36, 514, 828, 24, juce::Justification::centred);
+        const bool anyExb = processor.isPrimaryExb() || processor.isSecondaryExb();
+        const juce::String pErr = processor.getPrimaryLoadError();
+        const juce::String sErr = processor.getSecondaryLoadError();
+        if (anyExb) {
+            g.setFont(juce::FontOptions(10.0f, juce::Font::bold));
+            if (processor.isPrimaryExb()) {
+                g.setColour(juce::Colour(0xff76f51b));
+                g.drawText("PRI EXB:", 36, 514, 78, 24, juce::Justification::centredLeft);
+            } else if (pErr.isNotEmpty()) {
+                g.setColour(juce::Colour(0xfff5a623));
+                g.drawText(pErr, 36, 514, 404, 24, juce::Justification::centredLeft);
+            }
+            if (processor.isSecondaryExb()) {
+                g.setColour(juce::Colour(0xff5cc9f5));
+                g.drawText("SEC EXB:", 462, 514, 78, 24, juce::Justification::centredLeft);
+            } else if (sErr.isNotEmpty()) {
+                g.setColour(juce::Colour(0xfff5a623));
+                g.drawText(sErr, 462, 514, 404, 24, juce::Justification::centredLeft);
+            }
+        } else if (pErr.isNotEmpty() || sErr.isNotEmpty()) {
+            g.setColour(juce::Colour(0xfff5a623));
+            g.setFont(juce::FontOptions(10.5f));
+            g.drawText(pErr.isNotEmpty() ? pErr : sErr, 36, 514, 828, 24, juce::Justification::centred);
+        } else {
+            g.setColour(juce::Colour(0xffcfd4da));
+            g.setFont(juce::FontOptions(10.5f));
+            g.drawText("TIP:  Load any .WAV, .SFZ, or Emulator X .EXB bank (with SamplePool/*.ebl folder) directly on either layer!",
+                       36, 514, 828, 24, juce::Justification::centred);
+        }
     } else if (activeTab == 8) {
         // VOICE tab: Portamento (Rate, Shape with live curve plot, Mode) + future Voice expansion card
         drawPanel(20.0f, 110.0f, 860.0f, 232.0f);
