@@ -547,12 +547,10 @@ public:
             p1.amount *= std::clamp(1.0f + latchedLfo1AmtN, -2.0f, 2.0f);
             p2.amount *= std::clamp(1.0f + latchedLfo2AmtN, -2.0f, 2.0f);
             if (mm != nullptr) {
-                const float l1a = rtAt(RealtimeDest::LFO1Amt);
-                const float l2a = rtAt(RealtimeDest::LFO2Amt);
-                if (l1a != 0.0f && mm->hasRealtimeDest(RealtimeDest::LFO1Amt))
-                    p1.amount *= std::clamp(l1a, -1.0f, 1.0f);
-                if (l2a != 0.0f && mm->hasRealtimeDest(RealtimeDest::LFO2Amt))
-                    p2.amount *= std::clamp(l2a, -1.0f, 1.0f);
+                if (mm->hasRealtimeDest(RealtimeDest::LFO1Amt))
+                    p1.amount *= std::clamp(rtAt(RealtimeDest::LFO1Amt), -1.0f, 1.0f);
+                if (mm->hasRealtimeDest(RealtimeDest::LFO2Amt))
+                    p2.amount *= std::clamp(rtAt(RealtimeDest::LFO2Amt), -1.0f, 1.0f);
             }
             lastLfo1 = lfo1Gen.processSample(p1, r1Mod * 12.0f, stepS);
             lastLfo2 = lfo2Gen.processSample(p2, r2Mod * 12.0f, stepS);
