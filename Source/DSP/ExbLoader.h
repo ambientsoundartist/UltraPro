@@ -55,6 +55,17 @@ inline bool matchTag(const uint8_t* p, const char tag[4]) noexcept {
            p[2] == uint8_t(tag[2]) && p[3] == uint8_t(tag[3]);
 }
 
+// Advance past an IFF chunk, supporting both standard 2-byte-aligned IFF padding
+// and unpadded odd-sized chunks (used by E-mu 2006 banks like Platinum 88.exb).
+inline size_t nextChunkOffset(const uint8_t* base, size_t limit, size_t pos, uint32_t csz) noexcept {
+    const size_t noPad = pos + 8 + static_cast<size_t>(csz);
+    if ((csz & 1u) == 0u || noPad >= limit)
+        return noPad;
+    if (noPad + 4 <= limit && base[noPad] == 0x00)
+        return noPad + 1;
+    return noPad;
+}
+
 inline std::string decodeUtf16LE(const uint8_t* p, size_t maxBytes) {
     std::string out;
     out.reserve(maxBytes / 2);
@@ -241,7 +252,7 @@ inline std::vector<ExbVoiceRaw> parsePresetVoices(const uint8_t* body, size_t bo
     while (p + 8 <= bodySize) {
         const uint8_t* cid = body + p;
         const uint32_t csz = readBE32(body + p + 4);
-        const size_t next = p + 8 + csz + (csz & 1u);
+        const size_t next = nextChunkOffset(body, bodySize, p, csz);
         if (p + 8 + csz > bodySize) break;
 
         if (matchTag(cid, "LIST") && csz >= 4 && matchTag(body + p + 8, "E5VL")) {
@@ -250,7 +261,7 @@ inline std::vector<ExbVoiceRaw> parsePresetVoices(const uint8_t* body, size_t bo
             while (vp + 8 <= vEnd) {
                 const uint8_t* vcid = body + vp;
                 const uint32_t vsz = readBE32(body + vp + 4);
-                const size_t vNext = vp + 8 + vsz + (vsz & 1u);
+                const size_t vNext = nextChunkOffset(body, vEnd, vp, vsz);
                 if (vp + 8 + vsz > vEnd) break;
 
                 if (matchTag(vcid, "E5V1")) {
@@ -261,7 +272,7 @@ inline std::vector<ExbVoiceRaw> parsePresetVoices(const uint8_t* body, size_t bo
                     while (wp + 8 <= wEnd) {
                         const uint8_t* wcid = body + wp;
                         const uint32_t wsz = readBE32(body + wp + 4);
-                        const size_t wNext = wp + 8 + wsz + (wsz & 1u);
+                        const size_t wNext = nextChunkOffset(body, wEnd, wp, wsz);
                         if (wp + 8 + wsz > wEnd) break;
 
                         if (matchTag(wcid, "LIST") && wsz >= 36 && matchTag(body + wp + 8, "TWL ")) {
@@ -279,7 +290,7 @@ inline std::vector<ExbVoiceRaw> parsePresetVoices(const uint8_t* body, size_t bo
                             while (zp + 8 <= zEnd) {
                                 const uint8_t* zcid = body + zp;
                                 const uint32_t zsz = readBE32(body + zp + 4);
-                                const size_t zNext = zp + 8 + zsz + (zsz & 1u);
+                                const size_t zNext = nextChunkOffset(body, zEnd, zp, zsz);
                                 if (zp + 8 + zsz > zEnd) break;
 
                                 const uint8_t* zb = body + zp + 8;
@@ -344,7 +355,7 @@ inline std::vector<ExbPresetInfo> scanExbPresets(const std::string& exbPath) {
     while (pos + 8 <= data.size()) {
         const uint8_t* cid = data.data() + pos;
         const uint32_t csz = exb_detail::readBE32(data.data() + pos + 4);
-        const size_t next = pos + 8 + csz + (csz & 1u);
+        const size_t next = exb_detail::nextChunkOffset(data.data(), data.size(), pos, csz);
         if (pos + 8 + csz > data.size()) break;
 
         if (exb_detail::matchTag(cid, "E5P1") && csz >= 80) {
@@ -546,7 +557,7 @@ inline bool loadEblFile(const std::string& eblPath,
     while (pos + 8 <= data.size()) {
         const uint8_t* cid = data.data() + pos;
         const uint32_t csz = exb_detail::readBE32(data.data() + pos + 4);
-        const size_t next = pos + 8 + csz + (csz & 1u);
+        const size_t next = exb_detail::nextChunkOffset(data.data(), data.size(), pos, csz);
         if (pos + 8 + csz > data.size()) break;
 
         if (exb_detail::matchTag(cid, "E5S1") && csz > 190) {
@@ -624,7 +635,7 @@ inline bool loadExbPreset(const std::string& exbPath,
     while (pos + 8 <= data.size()) {
         const uint8_t* cid = data.data() + pos;
         const uint32_t csz = exb_detail::readBE32(data.data() + pos + 4);
-        const size_t next = pos + 8 + csz + (csz & 1u);
+        const size_t next = exb_detail::nextChunkOffset(data.data(), data.size(), pos, csz);
         if (pos + 8 + csz > data.size()) break;
 
         if (exb_detail::matchTag(cid, "E5SL") && csz >= 6) {
