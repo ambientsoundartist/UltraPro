@@ -51,11 +51,11 @@ public:
                     const juce::String& priSamplePath,
                     const juce::String& secSamplePath,
                     bool copyWavsToLibrary,
+                    juce::String& outStatus,
                     int priExbPresetIdx = 0,
                     int secExbPresetIdx = 0,
                     bool priAutoRemap = false,
-                    bool secAutoRemap = false,
-                    juce::String& outStatus) {
+                    bool secAutoRemap = false) {
         ensureFoldersExist();
         const juce::String cleanName = sanitizeFileName(rawName);
         const juce::File outFile = getPresetsDir().getChildFile(cleanName + kExtension);
