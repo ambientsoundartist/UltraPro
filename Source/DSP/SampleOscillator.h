@@ -49,6 +49,8 @@ public:
         fileSr = std::max(8000.0, sourceSampleRate);
         sampleRootNote = rootMidiNote;
         loopInfo = loop;
+        lastPitchOffset = 0.0f;
+        cachedPitchMult = 1.0;
         validateLoop();
     }
 
@@ -136,7 +138,14 @@ public:
                 : outL;
         }
 
-        const double step = sampleStep * std::pow(2.0, pitchOffsetSemitones / 12.0);
+        double step = sampleStep;
+        if (std::abs(pitchOffsetSemitones) > 1.0e-5f) {
+            if (std::abs(pitchOffsetSemitones - lastPitchOffset) > 1.0e-5f) {
+                lastPitchOffset = pitchOffsetSemitones;
+                cachedPitchMult = std::pow(2.0, static_cast<double>(pitchOffsetSemitones) / 12.0);
+            }
+            step = sampleStep * cachedPitchMult;
+        }
         phase += step * dir;
 
         if (useLoop) {
@@ -158,7 +167,7 @@ public:
             } else {
                 // Forward (type 0) or Reverse (type 2) seamless wrap inside [ls, le)
                 if (dir > 0.0 && phase >= le) {
-                    phase = ls + std::fmod(phase - ls, lLen);
+                    while (phase >= le) phase -= lLen;
                 } else if (dir < 0.0 && phase < ls) {
                     if (phase + step < le) {
                         phase = le - 1.0 - std::fmod(ls - phase, lLen);
@@ -252,6 +261,8 @@ private:
     double phase = 0.0;
     double dir = 1.0;
     double sampleStep = 1.0;
+    double cachedPitchMult = 1.0;
+    float lastPitchOffset = 0.0f;
     double sampleRootNote = 60.0;
     bool latchedReverse = false;
     bool latchedLoop = true;

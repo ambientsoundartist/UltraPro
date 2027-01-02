@@ -200,6 +200,8 @@ public:
         keyHeld = true;
         active = true;
         declickSamples = 0;
+        ctrlCountdown = 0;
+        lastA1 = -10.0f; lastA2 = -10.0f;
         note = midiNote;
         velocity = vel01;
         lastLfo1 = 0.0f;
@@ -476,15 +478,20 @@ public:
         outL = 0.0f; outR = 0.0f;
         if (!active) return;
 
-        const float env1 = priEnv.processSample();
-        const float env2 = secEnv.processSample();
+        const bool priHas = priOsc.hasSample();
+        const bool secHas = secOsc.hasSample();
+
+        const float env1 = priHas ? priEnv.processSample() : 0.0f;
+        const float env2 = secHas ? secEnv.processSample() : 0.0f;
         const float aux  = auxEnv.processSample();
 
         lastPriEnv = env1;
         lastSecEnv = env2;
         lastAuxEnv = aux;
 
-        if (!priEnv.isActive() && !secEnv.isActive()) {
+        const bool priAlive = priHas && priEnv.isActive();
+        const bool secAlive = secHas && secEnv.isActive();
+        if (!priAlive && !secAlive) {
             active = false;
             lastPriEnv = 0.0f;
             lastSecEnv = 0.0f;
@@ -492,161 +499,213 @@ public:
             return;
         }
 
-        const auto* mm = vp.modMatrix;
-        FGInputs fgIn { lastLfo1, lastLfo2, midi.footsw1, midi.footsw2, midi.footsw3 };
+        const FGInputs fgIn { lastLfo1, lastLfo2, midi.footsw1, midi.footsw2, midi.footsw3 };
+        const float fg1Raw = fg1.isActive() ? fg1.processSample(fgIn) : 0.0f;
+        const float fg2Raw = fg2.isActive() ? fg2.processSample(fgIn) : 0.0f;
 
-        ModSourcesState preLfo;
-        preLfo.modWheel = midi.modWheel;
-        preLfo.aftertouch = midi.aftertouch;
-        preLfo.polyPressure = polyPressure * vp.pressureScale;
-        preLfo.pitchWheel = midi.pitchBend;
-        preLfo.midiA = midi.midiA;
-        preLfo.midiB = midi.midiB;
-        preLfo.midiC = midi.midiC;
-        preLfo.midiD = midi.midiD;
+        if (ctrlCountdown <= 0) {
+            const double stepS = static_cast<double>(kCtrlRate);
+            ctrlCountdown = kCtrlRate;
 
-        const float fg1Scale = std::clamp(1.0f + latchedFg1AmtN + ((mm != nullptr) ? mm->sumRealtime(RealtimeDest::FG1Amt, preLfo) : 0.0f), -2.0f, 2.0f);
-        const float fg2Scale = std::clamp(1.0f + latchedFg2AmtN + ((mm != nullptr) ? mm->sumRealtime(RealtimeDest::FG2Amt, preLfo) : 0.0f), -2.0f, 2.0f);
-        preLfo.fg1 = fg1.processSample(fgIn) * fg1Scale;
-        preLfo.fg2 = fg2.processSample(fgIn) * fg2Scale;
-        lastFg1 = preLfo.fg1;
-        lastFg2 = preLfo.fg2;
-        const float auxAmtScale = std::clamp(1.0f + ((mm != nullptr) ? mm->sumRealtime(RealtimeDest::AuxAmt, preLfo) : 0.0f), -2.0f, 2.0f);
-        preLfo.auxEnv = aux * auxAmtScale;
+            const auto* mm = vp.modMatrix;
+            ModSourcesState preLfo;
+            preLfo.modWheel = midi.modWheel;
+            preLfo.aftertouch = midi.aftertouch;
+            preLfo.polyPressure = polyPressure * vp.pressureScale;
+            preLfo.pitchWheel = midi.pitchBend;
+            preLfo.midiA = midi.midiA;
+            preLfo.midiB = midi.midiB;
+            preLfo.midiC = midi.midiC;
+            preLfo.midiD = midi.midiD;
 
-        const float r1Mod = latchedLfo1RateN + ((mm != nullptr) ? mm->sumRealtime(RealtimeDest::LFO1Rate, preLfo) : 0.0f);
-        const float r2Mod = latchedLfo2RateN + ((mm != nullptr) ? mm->sumRealtime(RealtimeDest::LFO2Rate, preLfo) : 0.0f);
-        LFOParams p1 = vp.lfo1; p1.rateHz = vp.lfo1RateHz;
-        LFOParams p2 = vp.lfo2; p2.rateHz = vp.lfo2RateHz;
-        p1.amount *= std::clamp(1.0f + latchedLfo1AmtN, -2.0f, 2.0f);
-        p2.amount *= std::clamp(1.0f + latchedLfo2AmtN, -2.0f, 2.0f);
-        if (mm != nullptr && mm->hasRealtimeDest(RealtimeDest::LFO1Amt))
-            p1.amount *= std::clamp(mm->sumRealtime(RealtimeDest::LFO1Amt, preLfo), -1.0f, 1.0f);
-        if (mm != nullptr && mm->hasRealtimeDest(RealtimeDest::LFO2Amt))
-            p2.amount *= std::clamp(mm->sumRealtime(RealtimeDest::LFO2Amt, preLfo), -1.0f, 1.0f);
-        lastLfo1 = lfo1Gen.processSample(p1, r1Mod * 12.0f);
-        lastLfo2 = lfo2Gen.processSample(p2, r2Mod * 12.0f);
-        preLfo.lfo1 = lastLfo1;
-        preLfo.lfo2 = lastLfo2;
+            // Pre-evaluate FG/Aux scaling (single pass over 10 cords if present)
+            if (mm != nullptr) {
+                mm->sumAllRealtime(preLfo, rtVals);
+            } else {
+                rtVals.fill(0.0f);
+            }
+            const auto rtAt = [&](RealtimeDest d) noexcept { return rtVals[static_cast<size_t>(d)]; };
 
-        auto sumR = [&](RealtimeDest d) { return (mm != nullptr) ? mm->sumRealtime(d, preLfo) : 0.0f; };
+            const float fg1Scale = std::clamp(1.0f + latchedFg1AmtN + rtAt(RealtimeDest::FG1Amt), -2.0f, 2.0f);
+            const float fg2Scale = std::clamp(1.0f + latchedFg2AmtN + rtAt(RealtimeDest::FG2Amt), -2.0f, 2.0f);
+            preLfo.fg1 = fg1Raw * fg1Scale;
+            preLfo.fg2 = fg2Raw * fg2Scale;
+            lastFg1 = preLfo.fg1;
+            lastFg2 = preLfo.fg2;
+            const float auxAmtScale = std::clamp(1.0f + rtAt(RealtimeDest::AuxAmt), -2.0f, 2.0f);
+            preLfo.auxEnv = aux * auxAmtScale;
 
-        // Realtime Attack/Decay/Release modulation (+ increases time, - decreases time)
-        const float rtAtkBoth = sumR(RealtimeDest::Attack)  * 99.0f;
-        const float rtDecBoth = sumR(RealtimeDest::Decay)   * 99.0f;
-        const float rtRelBoth = sumR(RealtimeDest::Release) * 99.0f;
-        priEnv.setRealtimeTimeMods(rtAtkBoth + sumR(RealtimeDest::PriAttack) * 99.0f,
-                                   rtDecBoth + sumR(RealtimeDest::PriDecay)  * 99.0f,
-                                   rtRelBoth + sumR(RealtimeDest::PriRelease)* 99.0f);
-        secEnv.setRealtimeTimeMods(rtAtkBoth + sumR(RealtimeDest::SecAttack) * 99.0f,
-                                   rtDecBoth + sumR(RealtimeDest::SecDecay)  * 99.0f,
-                                   rtRelBoth + sumR(RealtimeDest::SecRelease)* 99.0f);
-        auxEnv.setRealtimeTimeMods(sumR(RealtimeDest::AuxAttack) * 99.0f,
-                                   sumR(RealtimeDest::AuxDecay)  * 99.0f,
-                                   sumR(RealtimeDest::AuxRelease)* 99.0f);
+            // Re-evaluate single pass only if FG/Aux contributed non-zero values
+            if (mm != nullptr && (preLfo.fg1 != 0.0f || preLfo.fg2 != 0.0f || preLfo.auxEnv != 0.0f)) {
+                mm->sumAllRealtime(preLfo, rtVals);
+            }
 
-        // Portamento rate realtime scaling
-        const float portScaleBoth = sumR(RealtimeDest::PortRate);
-        const float priPortRateScale = std::clamp(1.0f + (portScaleBoth + sumR(RealtimeDest::PriPortRate)) * 2.0f, 0.1f, 8.0f);
-        const float secPortRateScale = std::clamp(1.0f + (portScaleBoth + sumR(RealtimeDest::SecPortRate)) * 2.0f, 0.1f, 8.0f);
+            const float r1Mod = latchedLfo1RateN + rtAt(RealtimeDest::LFO1Rate);
+            const float r2Mod = latchedLfo2RateN + rtAt(RealtimeDest::LFO2Rate);
+            LFOParams p1 = vp.lfo1; p1.rateHz = vp.lfo1RateHz;
+            LFOParams p2 = vp.lfo2; p2.rateHz = vp.lfo2RateHz;
+            p1.amount *= std::clamp(1.0f + latchedLfo1AmtN, -2.0f, 2.0f);
+            p2.amount *= std::clamp(1.0f + latchedLfo2AmtN, -2.0f, 2.0f);
+            if (mm != nullptr) {
+                const float l1a = rtAt(RealtimeDest::LFO1Amt);
+                const float l2a = rtAt(RealtimeDest::LFO2Amt);
+                if (l1a != 0.0f && mm->hasRealtimeDest(RealtimeDest::LFO1Amt))
+                    p1.amount *= std::clamp(l1a, -1.0f, 1.0f);
+                if (l2a != 0.0f && mm->hasRealtimeDest(RealtimeDest::LFO2Amt))
+                    p2.amount *= std::clamp(l2a, -1.0f, 1.0f);
+            }
+            lastLfo1 = lfo1Gen.processSample(p1, r1Mod * 12.0f, stepS);
+            lastLfo2 = lfo2Gen.processSample(p2, r2Mod * 12.0f, stepS);
+            preLfo.lfo1 = lastLfo1;
+            preLfo.lfo2 = lastLfo2;
 
-        float priPortOff = 0.0f;
-        if (priPortDur > 0.0f && priPortElapsed < priPortDur) {
-            const float u = priPortElapsed / priPortDur;
-            priPortOff = priPortStartOffset * (1.0f - portamentoShapeCurve(u, priPortShape));
-            priPortElapsed += static_cast<float>(1.0 / (std::max(8000.0, sr) * priPortRateScale));
-            if (priPortElapsed >= priPortDur) priPortStartOffset = 0.0f;
+            // Final single pass including LFO1/LFO2
+            if (mm != nullptr) {
+                mm->sumAllRealtime(preLfo, rtVals);
+            }
+
+            // Realtime Attack/Decay/Release modulation (cached inside envelope!)
+            const float rtAtkBoth = rtAt(RealtimeDest::Attack)  * 99.0f;
+            const float rtDecBoth = rtAt(RealtimeDest::Decay)   * 99.0f;
+            const float rtRelBoth = rtAt(RealtimeDest::Release) * 99.0f;
+            if (priHas) {
+                priEnv.setRealtimeTimeMods(rtAtkBoth + rtAt(RealtimeDest::PriAttack) * 99.0f,
+                                           rtDecBoth + rtAt(RealtimeDest::PriDecay)  * 99.0f,
+                                           rtRelBoth + rtAt(RealtimeDest::PriRelease)* 99.0f);
+            }
+            if (secHas) {
+                secEnv.setRealtimeTimeMods(rtAtkBoth + rtAt(RealtimeDest::SecAttack) * 99.0f,
+                                           rtDecBoth + rtAt(RealtimeDest::SecDecay)  * 99.0f,
+                                           rtRelBoth + rtAt(RealtimeDest::SecRelease)* 99.0f);
+            }
+            auxEnv.setRealtimeTimeMods(rtAt(RealtimeDest::AuxAttack) * 99.0f,
+                                       rtAt(RealtimeDest::AuxDecay)  * 99.0f,
+                                       rtAt(RealtimeDest::AuxRelease)* 99.0f);
+
+            // Portamento rate realtime scaling (stepped at control rate)
+            const float invSrSafe = static_cast<float>(stepS / std::max(8000.0, sr));
+            const float portScaleBoth = rtAt(RealtimeDest::PortRate);
+            float priPortOff = 0.0f;
+            if (priPortDur > 0.0f && priPortElapsed < priPortDur) {
+                const float priPortRateScale = std::clamp(1.0f + (portScaleBoth + rtAt(RealtimeDest::PriPortRate)) * 2.0f, 0.1f, 8.0f);
+                const float u = priPortElapsed / priPortDur;
+                priPortOff = priPortStartOffset * (1.0f - portamentoShapeCurve(u, priPortShape));
+                priPortElapsed += invSrSafe / priPortRateScale;
+                if (priPortElapsed >= priPortDur) priPortStartOffset = 0.0f;
+            }
+            float secPortOff = 0.0f;
+            if (secPortDur > 0.0f && secPortElapsed < secPortDur) {
+                const float secPortRateScale = std::clamp(1.0f + (portScaleBoth + rtAt(RealtimeDest::SecPortRate)) * 2.0f, 0.1f, 8.0f);
+                const float u = secPortElapsed / secPortDur;
+                secPortOff = secPortStartOffset * (1.0f - portamentoShapeCurve(u, secPortShape));
+                secPortElapsed += invSrSafe / secPortRateScale;
+                if (secPortElapsed >= secPortDur) secPortStartOffset = 0.0f;
+            }
+
+            const float bothPitchR = rtAt(RealtimeDest::Pitch);
+            cachedPriPitch = priPortOff + midi.pitchBend * vp.pitchBendRangeSt + latchedPriPitch + (bothPitchR + rtAt(RealtimeDest::PriPitch)) * 12.0f;
+            cachedSecPitch = secPortOff + midi.pitchBend * vp.pitchBendRangeSt + latchedSecPitch + (bothPitchR + rtAt(RealtimeDest::SecPitch)) * 12.0f;
+
+            // STRICT HARDWARE RULE: Only Morph is modulated continuously in real time.
+            const float bothMorphR  = rtAt(RealtimeDest::Morph);
+            const float priMorphEff = std::clamp(vp.primary.morph + latchedPriMorphOff + bothMorphR + rtAt(RealtimeDest::PriMorph), 0.0f, 1.0f);
+            const float secMorphEff = std::clamp(vp.secondary.morph + latchedSecMorphOff + bothMorphR + rtAt(RealtimeDest::SecMorph), 0.0f, 1.0f);
+            lastPriMorph = priMorphEff;
+            lastSecMorph = secMorphEff;
+
+            if (priHas) {
+                priFilterL.setCube(vp.primary.cube);
+                priFilterR.setCube(vp.primary.cube);
+                priFilterL.setDrive(vp.drive);
+                priFilterR.setDrive(vp.drive);
+                priFilterL.setMorphRealtime(priMorphEff);
+                priFilterR.setMorphRealtime(priMorphEff);
+            }
+            if (secHas) {
+                secFilterL.setCube(vp.secondary.cube);
+                secFilterR.setCube(vp.secondary.cube);
+                secFilterL.setDrive(vp.drive);
+                secFilterR.setDrive(vp.drive);
+                secFilterL.setMorphRealtime(secMorphEff);
+                secFilterR.setMorphRealtime(secMorphEff);
+            }
+
+            float mix = std::clamp(vp.layerMix + latchedLayerMixOffset + rtAt(RealtimeDest::LayerMix), 0.0f, 1.0f);
+            if (vp.xfadeMode == 1) {
+                const float bal = std::clamp(vp.xfadeBal / 127.0f, 0.0f, 1.0f);
+                const float amt = std::max(0.01f, vp.xfadeAmt / 255.0f);
+                const float mod = latchedXFadeMod + rtAt(RealtimeDest::Crossfade);
+                float pos = std::clamp(bal + mod * (0.5f / amt), 0.0f, 1.0f);
+                mix = (vp.xfadeDir == 1) ? (1.0f - pos) : pos;
+            } else if (vp.xfadeMode == 2) {
+                mix = vp.fsXSwitchControlled ? (vp.fsXSwitchActive ? 1.0f : 0.0f) : latchedXSwitchMix;
+            } else if (vp.fsXSwitchControlled) {
+                mix = vp.fsXSwitchActive ? 1.0f : 0.0f;
+            }
+
+            const float ampMod = std::clamp(1.0f + rtAt(RealtimeDest::AmpVolume), 0.0f, 2.0f);
+            const float priVolMul = std::clamp(1.0f + latchedPriVolMod + rtAt(RealtimeDest::PriVolume), 0.0f, 2.0f);
+            const float secVolMul = std::clamp(1.0f + latchedSecVolMod + rtAt(RealtimeDest::SecVolume), 0.0f, 2.0f);
+            const float g1 = (1.0f - mix) * velocity * vp.masterGain * ampMod * priVolMul * priZoneGain;
+            const float g2 = mix * velocity * vp.masterGain * ampMod * secVolMul * secZoneGain;
+
+            // Cached equal-power stereo balance per layer (eliminates 4 trig calls/sample/voice!)
+            constexpr float kHalfPi = 1.5707963267948966f;
+            constexpr float kSqrt2  = 1.4142135623730950f;
+            const float bothPanR = rtAt(RealtimeDest::Pan);
+            const float a1 = (std::clamp(vp.primary.sample.pan   + priZonePan + latchedPriPanMod + bothPanR + rtAt(RealtimeDest::PriPan), -1.0f, 1.0f) * 0.5f + 0.5f) * kHalfPi;
+            const float a2 = (std::clamp(vp.secondary.sample.pan + secZonePan + latchedSecPanMod + bothPanR + rtAt(RealtimeDest::SecPan), -1.0f, 1.0f) * 0.5f + 0.5f) * kHalfPi;
+            if (std::abs(a1 - lastA1) > 1.0e-4f) {
+                lastA1 = a1;
+                panL1 = std::cos(a1) * kSqrt2;
+                panR1 = std::sin(a1) * kSqrt2;
+            }
+            if (std::abs(a2 - lastA2) > 1.0e-4f) {
+                lastA2 = a2;
+                panL2 = std::cos(a2) * kSqrt2;
+                panR2 = std::sin(a2) * kSqrt2;
+            }
+            cachedG1L = g1 * panL1;
+            cachedG1R = g1 * panR1;
+            cachedG2L = g2 * panL2;
+            cachedG2R = g2 * panR2;
         }
-        float secPortOff = 0.0f;
-        if (secPortDur > 0.0f && secPortElapsed < secPortDur) {
-            const float u = secPortElapsed / secPortDur;
-            secPortOff = secPortStartOffset * (1.0f - portamentoShapeCurve(u, secPortShape));
-            secPortElapsed += static_cast<float>(1.0 / (std::max(8000.0, sr) * secPortRateScale));
-            if (secPortElapsed >= secPortDur) secPortStartOffset = 0.0f;
+        --ctrlCountdown;
+
+        float accL = 0.0f, accR = 0.0f;
+        if (priHas && (cachedG1L != 0.0f || cachedG1R != 0.0f) && env1 > 0.0f) {
+            float raw1L = 0.0f, raw1R = 0.0f;
+            priOsc.processSampleStereo(raw1L, raw1R, cachedPriPitch);
+            if (priDoubleActive) {
+                float d1L = 0.0f, d1R = 0.0f;
+                priOsc2.processSampleStereo(d1L, d1R, cachedPriPitch);
+                raw1L = 0.70710678f * (raw1L + d1L);
+                raw1R = 0.70710678f * (raw1R + d1R);
+            }
+            accL += priFilterL.processSample(priToneL.processSample(raw1L)) * env1 * cachedG1L;
+            accR += priFilterR.processSample(priToneR.processSample(raw1R)) * env1 * cachedG1R;
         }
 
-        const float bothPitchR = sumR(RealtimeDest::Pitch);
-        const float priPitch = priPortOff + midi.pitchBend * vp.pitchBendRangeSt + latchedPriPitch + (bothPitchR + sumR(RealtimeDest::PriPitch)) * 12.0f;
-        const float secPitch = secPortOff + midi.pitchBend * vp.pitchBendRangeSt + latchedSecPitch + (bothPitchR + sumR(RealtimeDest::SecPitch)) * 12.0f;
-
-        // STRICT HARDWARE RULE: Only Morph is modulated continuously in real time.
-        const float bothMorphR  = sumR(RealtimeDest::Morph);
-        const float priMorphMod = latchedPriMorphOff + bothMorphR + sumR(RealtimeDest::PriMorph);
-        const float secMorphMod = latchedSecMorphOff + bothMorphR + sumR(RealtimeDest::SecMorph);
-
-        float mix = std::clamp(vp.layerMix + latchedLayerMixOffset + sumR(RealtimeDest::LayerMix), 0.0f, 1.0f);
-        if (vp.xfadeMode == 1) {
-            // X-Fade: balance + (Note-On + Realtime Crossfade mod) scaled by amount (0..255)
-            const float bal = std::clamp(vp.xfadeBal / 127.0f, 0.0f, 1.0f);
-            const float amt = std::max(0.01f, vp.xfadeAmt / 255.0f);
-            const float mod = latchedXFadeMod + sumR(RealtimeDest::Crossfade);
-            float pos = std::clamp(bal + mod * (0.5f / amt), 0.0f, 1.0f);
-            mix = (vp.xfadeDir == 1) ? (1.0f - pos) : pos;
-        } else if (vp.xfadeMode == 2) {
-            // X-Switch: strictly latched at Note-On (or switched via Footswitch Control)
-            mix = vp.fsXSwitchControlled ? (vp.fsXSwitchActive ? 1.0f : 0.0f) : latchedXSwitchMix;
-        } else if (vp.fsXSwitchControlled) {
-            mix = vp.fsXSwitchActive ? 1.0f : 0.0f;
+        if (secHas && (cachedG2L != 0.0f || cachedG2R != 0.0f) && env2 > 0.0f) {
+            float raw2L = 0.0f, raw2R = 0.0f;
+            secOsc.processSampleStereo(raw2L, raw2R, cachedSecPitch);
+            if (secDoubleActive) {
+                float d2L = 0.0f, d2R = 0.0f;
+                secOsc2.processSampleStereo(d2L, d2R, cachedSecPitch);
+                raw2L = 0.70710678f * (raw2L + d2L);
+                raw2R = 0.70710678f * (raw2R + d2R);
+            }
+            accL += secFilterL.processSample(secToneL.processSample(raw2L)) * env2 * cachedG2L;
+            accR += secFilterR.processSample(secToneR.processSample(raw2R)) * env2 * cachedG2R;
         }
-        const float ampMod = std::clamp(1.0f + sumR(RealtimeDest::AmpVolume), 0.0f, 2.0f);
 
-        // Update filter coordinates BEFORE processing sample (zero 1-sample lag)
-        const float priMorphEff = std::clamp(vp.primary.morph + priMorphMod, 0.0f, 1.0f);
-        const float secMorphEff = std::clamp(vp.secondary.morph + secMorphMod, 0.0f, 1.0f);
-        lastPriMorph = priMorphEff;
-        lastSecMorph = secMorphEff;
-
-        priFilterL.setCube(vp.primary.cube);
-        priFilterR.setCube(vp.primary.cube);
-        priFilterL.setDrive(vp.drive);
-        priFilterR.setDrive(vp.drive);
-        priFilterL.setMorphRealtime(priMorphEff);
-        priFilterR.setMorphRealtime(priMorphEff);
-        float raw1L = 0.0f, raw1R = 0.0f;
-        priOsc.processSampleStereo(raw1L, raw1R, priPitch);
-        if (priDoubleActive) {
-            float d1L = 0.0f, d1R = 0.0f;
-            priOsc2.processSampleStereo(d1L, d1R, priPitch);
-            raw1L = 0.70710678f * (raw1L + d1L);
-            raw1R = 0.70710678f * (raw1R + d1R);
-        }
-        const float out1L = priFilterL.processSample(priToneL.processSample(raw1L)) * env1;
-        const float out1R = priFilterR.processSample(priToneR.processSample(raw1R)) * env1;
-
-        secFilterL.setCube(vp.secondary.cube);
-        secFilterR.setCube(vp.secondary.cube);
-        secFilterL.setDrive(vp.drive);
-        secFilterR.setDrive(vp.drive);
-        secFilterL.setMorphRealtime(secMorphEff);
-        secFilterR.setMorphRealtime(secMorphEff);
-        float raw2L = 0.0f, raw2R = 0.0f;
-        secOsc.processSampleStereo(raw2L, raw2R, secPitch);
-        if (secDoubleActive) {
-            float d2L = 0.0f, d2R = 0.0f;
-            secOsc2.processSampleStereo(d2L, d2R, secPitch);
-            raw2L = 0.70710678f * (raw2L + d2L);
-            raw2R = 0.70710678f * (raw2R + d2R);
-        }
-        const float out2L = secFilterL.processSample(secToneL.processSample(raw2L)) * env2;
-        const float out2R = secFilterR.processSample(secToneR.processSample(raw2R)) * env2;
-
-        const float priVolMul = std::clamp(1.0f + latchedPriVolMod + sumR(RealtimeDest::PriVolume), 0.0f, 2.0f);
-        const float secVolMul = std::clamp(1.0f + latchedSecVolMod + sumR(RealtimeDest::SecVolume), 0.0f, 2.0f);
-        const float g1 = (1.0f - mix) * velocity * vp.masterGain * ampMod * priVolMul * priZoneGain;
-        const float g2 = mix * velocity * vp.masterGain * ampMod * secVolMul * secZoneGain;
-        // True stereo equal-power balance per layer (preserves full L/R stereo image at center pan)
-        constexpr float kHalfPi = 1.5707963267948966f;
-        constexpr float kSqrt2  = 1.4142135623730950f;
-        const float bothPanR = sumR(RealtimeDest::Pan);
-        const float a1 = (std::clamp(vp.primary.sample.pan   + priZonePan + latchedPriPanMod + bothPanR + sumR(RealtimeDest::PriPan), -1.0f, 1.0f) * 0.5f + 0.5f) * kHalfPi;
-        const float a2 = (std::clamp(vp.secondary.sample.pan + secZonePan + latchedSecPanMod + bothPanR + sumR(RealtimeDest::SecPan), -1.0f, 1.0f) * 0.5f + 0.5f) * kHalfPi;
-        outL = (out1L * g1) * (std::cos(a1) * kSqrt2) + (out2L * g2) * (std::cos(a2) * kSqrt2);
-        outR = (out1R * g1) * (std::sin(a1) * kSqrt2) + (out2R * g2) * (std::sin(a2) * kSqrt2);
         if (declickSamples < kDeclickLen) {
             const float dc = static_cast<float>(++declickSamples) / static_cast<float>(kDeclickLen);
-            outL *= dc;
-            outR *= dc;
+            accL *= dc;
+            accR *= dc;
         }
+        outL = accL;
+        outR = accR;
     }
 
 private:
@@ -654,6 +713,13 @@ private:
     bool active = false;
     int declickSamples = 0;
     static constexpr int kDeclickLen = 24;
+    static constexpr int kCtrlRate = 16;
+    int ctrlCountdown = 0;
+    std::array<float, static_cast<size_t>(RealtimeDest::Count)> rtVals{};
+    float cachedPriPitch = 0.0f, cachedSecPitch = 0.0f;
+    float lastA1 = -10.0f, lastA2 = -10.0f;
+    float panL1 = 1.0f, panR1 = 1.0f, panL2 = 1.0f, panR2 = 1.0f;
+    float cachedG1L = 0.0f, cachedG1R = 0.0f, cachedG2L = 0.0f, cachedG2R = 0.0f;
     int note = 60;
     float velocity = 1.0f;
     LFO lfo1Gen, lfo2Gen;

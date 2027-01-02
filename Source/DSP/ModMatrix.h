@@ -265,6 +265,15 @@ public:
         return false;
     }
 
+    void sumAllRealtime(const ModSourcesState& st, std::array<float, static_cast<size_t>(RealtimeDest::Count)>& out) const noexcept {
+        out.fill(0.0f);
+        for (const auto& c : realtimeCords) {
+            if (c.source != RealtimeSource::Off && c.dest != RealtimeDest::Off && c.amount != 0.0f) {
+                out[static_cast<size_t>(c.dest)] += st.getRealtime(c.source) * (c.amount * (1.0f / 127.0f));
+            }
+        }
+    }
+
     static const char* noteOnSourceName(int i) noexcept {
         static const char* kNames[] = {
             "Off", "Key", "Velocity", "PitchWhl", "ModWhl",

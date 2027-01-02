@@ -77,6 +77,7 @@ public:
 
     void prepare(double sampleRate) noexcept {
         sr = std::max(8000.0, sampleRate);
+        invSr = 1.0f / static_cast<float>(sr);
         reset();
     }
 
@@ -89,6 +90,7 @@ public:
 
     void noteOn(const EnvelopeParams& p) noexcept {
         params = p;
+        lastAtkMod = 0.0f; lastDecMod = 0.0f; lastRelMod = 0.0f;
         sustainLevel = std::clamp(p.sustain / 99.0f, 0.0f, 1.0f);
         delaySec   = delayToSeconds(p.delay);
         attackSec  = paramToSeconds(p.attack, 0.001f, 8.0f);
@@ -108,9 +110,18 @@ public:
 
     // Realtime A/D/R time modulation (+ increases time, - decreases time per manual p. 123)
     void setRealtimeTimeMods(float atkMod99, float decMod99, float relMod99) noexcept {
-        attackSec  = paramToSeconds(std::clamp(params.attack  + atkMod99, 0.0f, 99.0f), 0.001f, 8.0f);
-        decaySec   = paramToSeconds(std::clamp(params.decay   + decMod99, 0.0f, 99.0f), 0.002f, 12.0f);
-        releaseSec = paramToSeconds(std::clamp(params.release + relMod99, 0.0f, 99.0f), 0.002f, 12.0f);
+        if (std::abs(atkMod99 - lastAtkMod) > 0.01f) {
+            lastAtkMod = atkMod99;
+            attackSec = paramToSeconds(std::clamp(params.attack + atkMod99, 0.0f, 99.0f), 0.001f, 8.0f);
+        }
+        if (std::abs(decMod99 - lastDecMod) > 0.01f) {
+            lastDecMod = decMod99;
+            decaySec = paramToSeconds(std::clamp(params.decay + decMod99, 0.0f, 99.0f), 0.002f, 12.0f);
+        }
+        if (std::abs(relMod99 - lastRelMod) > 0.01f) {
+            lastRelMod = relMod99;
+            releaseSec = paramToSeconds(std::clamp(params.release + relMod99, 0.0f, 99.0f), 0.002f, 12.0f);
+        }
     }
 
     void noteOff() noexcept {
@@ -136,7 +147,7 @@ public:
     }
 
     float processSample() noexcept {
-        const float dt = 1.0f / static_cast<float>(sr);
+        const float dt = invSr;
 
         switch (stage) {
             case Stage::Idle:
@@ -178,8 +189,8 @@ public:
                     value = sustainLevel;
                     stage = Stage::Sustain;
                 } else {
-                    const float norm = stageTimerSec / decaySec;
-                    const float curve = std::pow(1.0f - norm, 2.2f);
+                    const float inv = 1.0f - (stageTimerSec / decaySec);
+                    const float curve = (inv * inv) * (0.78f + 0.22f * inv);
                     value = sustainLevel + (1.0f - sustainLevel) * curve;
                 }
                 break;
@@ -195,8 +206,8 @@ public:
                     value = 0.0f;
                     stage = Stage::Idle;
                 } else {
-                    const float norm = stageTimerSec / releaseSec;
-                    const float curve = std::pow(1.0f - norm, 2.2f);
+                    const float inv = 1.0f - (stageTimerSec / releaseSec);
+                    const float curve = (inv * inv) * (0.78f + 0.22f * inv);
                     value = releaseStartVal * curve;
                 }
                 break;
@@ -219,6 +230,8 @@ private:
     }
 
     double sr = 44100.0;
+    float invSr = 1.0f / 44100.0f;
+    float lastAtkMod = 0.0f, lastDecMod = 0.0f, lastRelMod = 0.0f;
     Stage stage = Stage::Idle;
     EnvelopeParams params{};
     float sustainLevel = 0.8f;

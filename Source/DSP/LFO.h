@@ -28,6 +28,7 @@ public:
 
     void prepare(double sampleRate) noexcept {
         sr = std::max(8000.0, sampleRate);
+        invSr = 1.0 / sr;
         reset();
     }
 
@@ -54,18 +55,19 @@ public:
         ampMult  = std::clamp(1.0f + nextRandBipolar() * var01 * 0.25f, 0.5f, 1.25f);
     }
 
-    float processSample(const LFOParams& p, float rateModHz = 0.0f) noexcept {
+    float processSample(const LFOParams& p, float rateModHz = 0.0f, double stepSamples = 1.0) noexcept {
         const float delayS = std::clamp(p.delaySec, 0.0f, 13.0f);
+        const double dt = stepSamples * invSr;
         if (delayS > 0.005f && delayElapsed < static_cast<double>(delayS)) {
-            delayElapsed += 1.0 / sr;
+            delayElapsed += dt;
             rampEnv = 0.0f;
         } else if (rampEnv < 1.0f) {
             // Smooth ~40ms fade-in after delay completes to avoid zipper jumps
-            rampEnv = std::min(1.0f, rampEnv + static_cast<float>(1.0 / (0.04 * sr)));
+            rampEnv = std::min(1.0f, rampEnv + static_cast<float>(dt * 25.0));
         }
 
         const float baseRate = std::clamp(p.rateHz * rateMult + rateModHz, 0.052f, 25.0f);
-        phase += static_cast<double>(baseRate) / sr;
+        phase += static_cast<double>(baseRate) * dt;
         if (phase >= 1.0) {
             phase -= std::floor(phase);
             randVal = nextRandBipolar();
@@ -110,6 +112,7 @@ private:
     }
 
     double sr = 44100.0;
+    double invSr = 1.0 / 44100.0;
     double phase = 0.0;
     double delayElapsed = 0.0;
     float rampEnv = 1.0f;
