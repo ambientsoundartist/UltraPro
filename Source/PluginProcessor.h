@@ -87,10 +87,10 @@ public:
     juce::String getSecondarySamplePath() const { return secondarySamplePath; }
     up94::SampleLoopInfo getPrimarySampleLoop() const noexcept { return primarySampleLoop; }
     up94::SampleLoopInfo getSecondarySampleLoop() const noexcept { return secondarySampleLoop; }
-    int getPrimaryZoneCount() const noexcept { return static_cast<int>(primaryMulti.size()); }
-    int getSecondaryZoneCount() const noexcept { return static_cast<int>(secondaryMulti.size()); }
-    std::vector<up94::ZoneRangeView> getPrimaryZoneRanges() const { return primaryMulti.getZoneRanges(); }
-    std::vector<up94::ZoneRangeView> getSecondaryZoneRanges() const { return secondaryMulti.getZoneRanges(); }
+    int getPrimaryZoneCount() const { const juce::ScopedLock sl(sampleLock); return static_cast<int>(primaryMulti.size()); }
+    int getSecondaryZoneCount() const { const juce::ScopedLock sl(sampleLock); return static_cast<int>(secondaryMulti.size()); }
+    std::vector<up94::ZoneRangeView> getPrimaryZoneRanges() const { const juce::ScopedLock sl(sampleLock); return primaryMulti.getZoneRanges(); }
+    std::vector<up94::ZoneRangeView> getSecondaryZoneRanges() const { const juce::ScopedLock sl(sampleLock); return secondaryMulti.getZoneRanges(); }
 
     // v1.2.0 Direct Emulator X (.exb + SamplePool/*.ebl) controls
     bool isPrimaryExb() const noexcept { return !primaryExbPresets.empty(); }
@@ -135,6 +135,7 @@ private:
     up94::DualEffects dualFX;
     PresetManager presetManager;
 
+    mutable juce::CriticalSection sampleLock;
     up94::MultiSample primaryMulti;
     up94::MultiSample secondaryMulti;
     double primarySampleRate = 44100.0;

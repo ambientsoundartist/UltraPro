@@ -430,105 +430,145 @@ bool UltraProteusAudioProcessor::readSfzFile(const juce::File& sfzFile, up94::Mu
 }
 
 void UltraProteusAudioProcessor::loadPrimarySample(const juce::File& file) {
-    primaryLoadError.clear();
+    // Perform all file I/O, decoding, and pitch detection off the audio lock.
+    up94::MultiSample loaded;
+    up94::SampleLoopInfo lp{};
+    double newRate = primarySampleRate;
+    double newRoot = primarySampleRoot;
+    juce::String newName;
+    juce::String newPath = file.getFullPathName();
+    std::vector<up94::ExbPresetInfo> newExbPresets;
+    int newExbIdx = primaryExbPresetIndex;
+    bool isExb = false;
+
     if (file.hasFileExtension(".exb")) {
-        const auto exbPath = file.getFullPathName().toStdString();
-        primaryExbPresets = up94::scanExbPresets(exbPath);
-        if (primaryExbPresets.empty()) {
+        isExb = true;
+        const auto exbPath = newPath.toStdString();
+        newExbPresets = up94::scanExbPresets(exbPath);
+        if (newExbPresets.empty()) {
+            const juce::ScopedLock sl(sampleLock);
             primaryLoadError = "No valid E5P1 presets found in .exb";
             return;
         }
-        primarySamplePath = file.getFullPathName();
         bool validIdx = false;
-        for (const auto& info : primaryExbPresets)
-            if (info.index == primaryExbPresetIndex) { validIdx = true; break; }
-        if (!validIdx) primaryExbPresetIndex = primaryExbPresets[0].index;
+        for (const auto& info : newExbPresets)
+            if (info.index == newExbIdx) { validIdx = true; break; }
+        if (!validIdx) newExbIdx = newExbPresets[0].index;
 
-        up94::MultiSample loaded;
-        up94::SampleLoopInfo lp{};
         std::string pName, err;
-        if (!up94::loadExbPreset(exbPath, primaryExbPresetIndex, primaryAutoRemap, loaded, lp, pName, err)) {
+        if (!up94::loadExbPreset(exbPath, newExbIdx, primaryAutoRemap, loaded, lp, pName, err)) {
+            const juce::ScopedLock sl(sampleLock);
+            primaryExbPresets = std::move(newExbPresets);
+            primaryExbPresetIndex = newExbIdx;
+            primarySamplePath = newPath;
             primaryLoadError = juce::String(err);
             return;
         }
-        primaryMulti = std::move(loaded);
-        primarySampleLoop = lp;
-        primarySampleName = juce::String(pName) + " (" + juce::String(static_cast<int>(primaryMulti.size())) + "z)";
+        newName = juce::String(pName) + " (" + juce::String(static_cast<int>(loaded.size())) + "z)";
     } else if (file.hasFileExtension(".sfz")) {
-        primaryExbPresets.clear();
-        primaryExbPresetIndex = 0;
-        up94::MultiSample loaded;
-        up94::SampleLoopInfo lp{};
         if (!readSfzFile(file, loaded, lp)) return;
-        primaryMulti = std::move(loaded);
-        primarySampleLoop = lp;
-        primarySampleName = file.getFileName() + " (" + juce::String(static_cast<int>(primaryMulti.size())) + "z)";
-        primarySamplePath = file.getFullPathName();
+        newName = file.getFileName() + " (" + juce::String(static_cast<int>(loaded.size())) + "z)";
     } else {
-        primaryExbPresets.clear();
-        primaryExbPresetIndex = 0;
         up94::SampleZone z;
         if (!readWavFile(file, z.dataL, z.dataR, z.sampleRate, z.loop, z.rootMidiNote)) return;
-        primarySampleRate = z.sampleRate;
-        primarySampleRoot = z.rootMidiNote;
-        primarySampleLoop = z.loop;
+        newRate = z.sampleRate;
+        newRoot = z.rootMidiNote;
+        lp = z.loop;
         z.name = file.getFileName().toStdString();
-        primaryMulti.setSingleZone(std::move(z));
-        primarySampleName = file.getFileName();
-        primarySamplePath = file.getFullPathName();
+        loaded.setSingleZone(std::move(z));
+        newName = file.getFileName();
     }
-    for (auto& v : voices) v.setPrimaryMultiSample(&primaryMulti);
+
+    // Hold sampleLock only for the ultra-fast detach + pointer swap.
+    {
+        const juce::ScopedLock sl(sampleLock);
+        for (auto& v : voices) v.setPrimaryMultiSample(nullptr);
+        primaryMulti = std::move(loaded);
+        primarySampleRate = newRate;
+        primarySampleRoot = newRoot;
+        primarySampleLoop = lp;
+        primarySampleName = newName;
+        primarySamplePath = newPath;
+        primaryLoadError.clear();
+        if (isExb) {
+            primaryExbPresets = std::move(newExbPresets);
+            primaryExbPresetIndex = newExbIdx;
+        } else {
+            primaryExbPresets.clear();
+            primaryExbPresetIndex = 0;
+        }
+        for (auto& v : voices) v.setPrimaryMultiSample(&primaryMulti);
+    }
 }
 
 void UltraProteusAudioProcessor::loadSecondarySample(const juce::File& file) {
-    secondaryLoadError.clear();
+    up94::MultiSample loaded;
+    up94::SampleLoopInfo lp{};
+    double newRate = secondarySampleRate;
+    double newRoot = secondarySampleRoot;
+    juce::String newName;
+    juce::String newPath = file.getFullPathName();
+    std::vector<up94::ExbPresetInfo> newExbPresets;
+    int newExbIdx = secondaryExbPresetIndex;
+    bool isExb = false;
+
     if (file.hasFileExtension(".exb")) {
-        const auto exbPath = file.getFullPathName().toStdString();
-        secondaryExbPresets = up94::scanExbPresets(exbPath);
-        if (secondaryExbPresets.empty()) {
+        isExb = true;
+        const auto exbPath = newPath.toStdString();
+        newExbPresets = up94::scanExbPresets(exbPath);
+        if (newExbPresets.empty()) {
+            const juce::ScopedLock sl(sampleLock);
             secondaryLoadError = "No valid E5P1 presets found in .exb";
             return;
         }
-        secondarySamplePath = file.getFullPathName();
         bool validIdx = false;
-        for (const auto& info : secondaryExbPresets)
-            if (info.index == secondaryExbPresetIndex) { validIdx = true; break; }
-        if (!validIdx) secondaryExbPresetIndex = secondaryExbPresets[0].index;
+        for (const auto& info : newExbPresets)
+            if (info.index == newExbIdx) { validIdx = true; break; }
+        if (!validIdx) newExbIdx = newExbPresets[0].index;
 
-        up94::MultiSample loaded;
-        up94::SampleLoopInfo lp{};
         std::string pName, err;
-        if (!up94::loadExbPreset(exbPath, secondaryExbPresetIndex, secondaryAutoRemap, loaded, lp, pName, err)) {
+        if (!up94::loadExbPreset(exbPath, newExbIdx, secondaryAutoRemap, loaded, lp, pName, err)) {
+            const juce::ScopedLock sl(sampleLock);
+            secondaryExbPresets = std::move(newExbPresets);
+            secondaryExbPresetIndex = newExbIdx;
+            secondarySamplePath = newPath;
             secondaryLoadError = juce::String(err);
             return;
         }
-        secondaryMulti = std::move(loaded);
-        secondarySampleLoop = lp;
-        secondarySampleName = juce::String(pName) + " (" + juce::String(static_cast<int>(secondaryMulti.size())) + "z)";
+        newName = juce::String(pName) + " (" + juce::String(static_cast<int>(loaded.size())) + "z)";
     } else if (file.hasFileExtension(".sfz")) {
-        secondaryExbPresets.clear();
-        secondaryExbPresetIndex = 0;
-        up94::MultiSample loaded;
-        up94::SampleLoopInfo lp{};
         if (!readSfzFile(file, loaded, lp)) return;
-        secondaryMulti = std::move(loaded);
-        secondarySampleLoop = lp;
-        secondarySampleName = file.getFileName() + " (" + juce::String(static_cast<int>(secondaryMulti.size())) + "z)";
-        secondarySamplePath = file.getFullPathName();
+        newName = file.getFileName() + " (" + juce::String(static_cast<int>(loaded.size())) + "z)";
     } else {
-        secondaryExbPresets.clear();
-        secondaryExbPresetIndex = 0;
         up94::SampleZone z;
         if (!readWavFile(file, z.dataL, z.dataR, z.sampleRate, z.loop, z.rootMidiNote)) return;
-        secondarySampleRate = z.sampleRate;
-        secondarySampleRoot = z.rootMidiNote;
-        secondarySampleLoop = z.loop;
+        newRate = z.sampleRate;
+        newRoot = z.rootMidiNote;
+        lp = z.loop;
         z.name = file.getFileName().toStdString();
-        secondaryMulti.setSingleZone(std::move(z));
-        secondarySampleName = file.getFileName();
-        secondarySamplePath = file.getFullPathName();
+        loaded.setSingleZone(std::move(z));
+        newName = file.getFileName();
     }
-    for (auto& v : voices) v.setSecondaryMultiSample(&secondaryMulti);
+
+    {
+        const juce::ScopedLock sl(sampleLock);
+        for (auto& v : voices) v.setSecondaryMultiSample(nullptr);
+        secondaryMulti = std::move(loaded);
+        secondarySampleRate = newRate;
+        secondarySampleRoot = newRoot;
+        secondarySampleLoop = lp;
+        secondarySampleName = newName;
+        secondarySamplePath = newPath;
+        secondaryLoadError.clear();
+        if (isExb) {
+            secondaryExbPresets = std::move(newExbPresets);
+            secondaryExbPresetIndex = newExbIdx;
+        } else {
+            secondaryExbPresets.clear();
+            secondaryExbPresetIndex = 0;
+        }
+        for (auto& v : voices) v.setSecondaryMultiSample(&secondaryMulti);
+    }
 }
 
 void UltraProteusAudioProcessor::setPrimaryExbPreset(int presetIndex) {
@@ -558,28 +598,33 @@ void UltraProteusAudioProcessor::setSecondaryAutoRemap(bool enabled) {
 }
 
 void UltraProteusAudioProcessor::clearPrimarySample() {
+    const juce::ScopedLock sl(sampleLock);
+    for (auto& v : voices) v.setPrimaryMultiSample(nullptr);
     primaryMulti.clear();
     primarySampleName = "(empty)"; primarySampleLoop = {}; primarySampleRoot = 60.0;
     primarySamplePath.clear();
     primaryLoadError.clear();
     primaryExbPresets.clear();
     primaryExbPresetIndex = 0;
-    for (auto& v : voices) v.setPrimaryMultiSample(nullptr);
 }
 
 void UltraProteusAudioProcessor::clearSecondarySample() {
+    const juce::ScopedLock sl(sampleLock);
+    for (auto& v : voices) v.setSecondaryMultiSample(nullptr);
     secondaryMulti.clear();
     secondarySampleName = "(empty)"; secondarySampleLoop = {}; secondarySampleRoot = 60.0;
     secondarySamplePath.clear();
     secondaryLoadError.clear();
     secondaryExbPresets.clear();
     secondaryExbPresetIndex = 0;
-    for (auto& v : voices) v.setSecondaryMultiSample(nullptr);
 }
 
 void UltraProteusAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midiMessages) {
     juce::ScopedNoDenormals noDenormals;
     buffer.clear();
+    const juce::ScopedTryLock sampleTryLock(sampleLock);
+    if (!sampleTryLock.isLocked())
+        return;
 
     syncModMatrixFromAPVTS();
     syncFGsFromAPVTS();

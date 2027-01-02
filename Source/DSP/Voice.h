@@ -148,19 +148,19 @@ public:
     }
 
     void setPrimaryMultiSample(const MultiSample* ms) noexcept {
+        // Always detach raw oscillator pointers before replacing/freeing MultiSample zones
+        priOsc.clearSample();
+        priOsc2.clearSample();
         priMulti = ms;
-        if (ms == nullptr || ms->isEmpty()) {
-            priOsc.clearSample();
-            priOsc2.clearSample();
-        }
+        active = false;
     }
 
     void setSecondaryMultiSample(const MultiSample* ms) noexcept {
+        // Always detach raw oscillator pointers before replacing/freeing MultiSample zones
+        secOsc.clearSample();
+        secOsc2.clearSample();
         secMulti = ms;
-        if (ms == nullptr || ms->isEmpty()) {
-            secOsc.clearSample();
-            secOsc2.clearSample();
-        }
+        active = false;
     }
 
     void setPrimarySample(const std::vector<float>* dataL, double sourceSampleRate = 44100.0,
