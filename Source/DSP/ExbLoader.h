@@ -505,7 +505,10 @@ inline bool loadExbPreset(const std::string& exbPath,
         return false;
     }
 
+    // Parse BOTH the target E5P1 preset AND all top-level E5SL sample-link indirection entries
+    // (Zhdr sampleId -> actual SamplePool/*SL###.ebl numeric ID).
     std::vector<exb_detail::ExbVoiceRaw> chosenVoices;
+    std::map<int, int> e5slMap;
     size_t pos = 12;
     while (pos + 8 <= data.size()) {
         const uint8_t* cid = data.data() + pos;
@@ -513,13 +516,17 @@ inline bool loadExbPreset(const std::string& exbPath,
         const size_t next = pos + 8 + csz + (csz & 1u);
         if (pos + 8 + csz > data.size()) break;
 
-        if (exb_detail::matchTag(cid, "E5P1") && csz >= 80) {
+        if (exb_detail::matchTag(cid, "E5SL") && csz >= 6) {
+            const uint8_t* body = data.data() + pos + 8;
+            const int sid = static_cast<int>(exb_detail::readBE16(body));
+            const int eblId = static_cast<int>(exb_detail::readBE32(body + 2));
+            e5slMap[sid] = eblId;
+        } else if (exb_detail::matchTag(cid, "E5P1") && csz >= 80) {
             const uint8_t* body = data.data() + pos + 8;
             const int idx = static_cast<int>(exb_detail::readBE16(body));
             if (idx == presetIndex) {
                 outPresetName = exb_detail::parsePresetName(body, csz);
                 chosenVoices = exb_detail::parsePresetVoices(body, csz);
-                break;
             }
         }
         pos = next;
@@ -557,7 +564,13 @@ inline bool loadExbPreset(const std::string& exbPath,
     }
     int loadedCount = 0;
     for (const auto& zr : srcZones) {
-        const int sid = static_cast<int>(zr.sampleId);
+        const int rawSid = static_cast<int>(zr.sampleId);
+        // Resolve through E5SL indirection table first (critical for JD800 & most E-mu banks!)
+        int sid = rawSid;
+        auto linkIt = e5slMap.find(rawSid);
+        if (linkIt != e5slMap.end()) {
+            sid = linkIt->second;
+        }
         auto mapIt = eblMap.find(sid);
         if (mapIt == eblMap.end())
             continue;
