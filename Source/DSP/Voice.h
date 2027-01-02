@@ -199,6 +199,7 @@ public:
         secSustainHeld = false;
         keyHeld = true;
         active = true;
+        declickSamples = 0;
         note = midiNote;
         velocity = vel01;
         lastLfo1 = 0.0f;
@@ -641,11 +642,18 @@ public:
         const float a2 = (std::clamp(vp.secondary.sample.pan + secZonePan + latchedSecPanMod + bothPanR + sumR(RealtimeDest::SecPan), -1.0f, 1.0f) * 0.5f + 0.5f) * kHalfPi;
         outL = (out1L * g1) * (std::cos(a1) * kSqrt2) + (out2L * g2) * (std::cos(a2) * kSqrt2);
         outR = (out1R * g1) * (std::sin(a1) * kSqrt2) + (out2R * g2) * (std::sin(a2) * kSqrt2);
+        if (declickSamples < kDeclickLen) {
+            const float dc = static_cast<float>(++declickSamples) / static_cast<float>(kDeclickLen);
+            outL *= dc;
+            outR *= dc;
+        }
     }
 
 private:
     double sr = 44100.0;
     bool active = false;
+    int declickSamples = 0;
+    static constexpr int kDeclickLen = 24;
     int note = 60;
     float velocity = 1.0f;
     LFO lfo1Gen, lfo2Gen;

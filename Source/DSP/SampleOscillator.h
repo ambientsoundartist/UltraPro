@@ -216,9 +216,9 @@ private:
             if (idx >= le) {
                 return static_cast<size_t>(ls + ((idx - ls) % lLen));
             }
-            if (idx < ls && idx + 1 >= ls) {
-                // Just before loopStart: use previous sample in file if available, else wrap
-                return (idx >= 0) ? static_cast<size_t>(idx) : static_cast<size_t>(le - 1);
+            if (idx < ls) {
+                // Wrap cleanly to the loop tail so cubic Hermite stays C1-continuous across loop wraps
+                return static_cast<size_t>(ls + (((idx - ls) % lLen) + lLen) % lLen);
             }
             if (idx < 0) {
                 return static_cast<size_t>(le - 1);

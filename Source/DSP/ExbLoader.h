@@ -2,6 +2,7 @@
 
 #include "MultiSample.h"
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cctype>
 #include <cstdint>
@@ -447,6 +448,21 @@ inline bool loadEblFile(const std::string& eblPath,
                     outLoop.loopStart = static_cast<size_t>(ls);
                     outLoop.loopEnd = static_cast<size_t>(le);
                     outLoop.loopType = 0;
+                    // Gentle 32-sample linear crossfade at loop end -> loop start for click-free raw playback
+                    const int xf = std::min(32, std::min(ls, (le - ls) / 4));
+                    if (xf >= 4) {
+                        auto xfadeChan = [&](std::vector<float>& ch) {
+                            if (static_cast<int>(ch.size()) < le) return;
+                            for (int i = 0; i < xf; ++i) {
+                                const float alpha = static_cast<float>(i + 1) / static_cast<float>(xf);
+                                const size_t tailIdx = static_cast<size_t>(le - xf + i);
+                                const size_t preIdx  = static_cast<size_t>(ls - xf + i);
+                                ch[tailIdx] = ch[tailIdx] * (1.0f - alpha) + ch[preIdx] * alpha;
+                            }
+                        };
+                        xfadeChan(outL);
+                        if (!outR.empty()) xfadeChan(outR);
+                    }
                 }
             }
             return true;
@@ -547,20 +563,31 @@ inline bool loadExbPreset(const std::string& exbPath,
     };
     std::map<int, std::shared_ptr<CachedEbl>> cache;
 
-    // Collect zones across all key-split voices (e.g. JD800: 61 voices x 1 zone each).
-    // For multi-layer presets where multiple voices all span >= 80 keys independently
-    // (e.g. Mini Moog Classic: 4 stacked voices x 85 zones each), keep Voice 0 so we
-    // don't pile duplicate overlapping zones on the same keys.
+    // Collect zones across unique (loKey, hiKey, loVel, hiVel) voice regions.
+    // This seamlessly supports:
+    //  - 1-voice multisamples (Mini Moog Saw)
+    //  - 1-zone-per-voice key-splits (JD800, Prophet 10, JX8P, P600)
+    //  - Multi-velocity + key-split pianos (Studio Grand V0..V7 covering 21..108 x 1..127)
+    // while skipping duplicate stacked/release voices (Mini Moog Classic V1..V3, Studio Grand V8..V15).
     std::vector<exb_detail::ExbZoneRaw> srcZones;
-    bool allMultiZoneStacks = (chosenVoices.size() > 1);
+    std::vector<std::array<int, 4>> seenVoiceRects;
     for (const auto& v : chosenVoices) {
-        if (v.zones.size() < 4) { allMultiZoneStacks = false; break; }
-    }
-    if (allMultiZoneStacks) {
-        srcZones = chosenVoices[0].zones;
-    } else {
-        for (const auto& v : chosenVoices)
-            srcZones.insert(srcZones.end(), v.zones.begin(), v.zones.end());
+        if (v.zones.empty()) continue;
+        int minK = 127, maxK = 0, minV = 127, maxV = 0;
+        for (const auto& z : v.zones) {
+            minK = std::min(minK, z.loKey);
+            maxK = std::max(maxK, z.hiKey);
+            minV = std::min(minV, z.loVel);
+            maxV = std::max(maxV, z.hiVel);
+        }
+        const std::array<int, 4> rect = { minK, maxK, minV, maxV };
+        bool dup = false;
+        for (const auto& sr : seenVoiceRects) {
+            if (sr == rect) { dup = true; break; }
+        }
+        if (dup) continue;
+        seenVoiceRects.push_back(rect);
+        srcZones.insert(srcZones.end(), v.zones.begin(), v.zones.end());
     }
     int loadedCount = 0;
     for (const auto& zr : srcZones) {
