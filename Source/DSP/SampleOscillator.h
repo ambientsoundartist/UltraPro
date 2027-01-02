@@ -126,9 +126,10 @@ public:
             outL = (*userSampleL)[i0];
             outR = isStereo() ? (*userSampleR)[i0] : outL;
         } else {
-            const size_t im1 = neighborIndex(static_cast<ptrdiff_t>(i0) - 1, n, useLoop);
-            const size_t i1  = neighborIndex(static_cast<ptrdiff_t>(i0) + 1, n, useLoop);
-            const size_t i2  = neighborIndex(static_cast<ptrdiff_t>(i0) + 2, n, useLoop);
+            const bool inLoop = useLoop && (i0 >= loopInfo.loopStart && i0 < loopInfo.loopEnd);
+            const size_t im1 = neighborIndex(static_cast<ptrdiff_t>(i0) - 1, n, useLoop, inLoop);
+            const size_t i1  = neighborIndex(static_cast<ptrdiff_t>(i0) + 1, n, useLoop, inLoop);
+            const size_t i2  = neighborIndex(static_cast<ptrdiff_t>(i0) + 2, n, useLoop, inLoop);
 
             outL = cubicHermite((*userSampleL)[im1], (*userSampleL)[i0],
                                 (*userSampleL)[i1],  (*userSampleL)[i2], frac);
@@ -211,8 +212,8 @@ private:
         return ((c3 * t + c2) * t + c1) * t + c0;
     }
 
-    inline size_t neighborIndex(ptrdiff_t idx, size_t n, bool useLoop) const noexcept {
-        if (useLoop) {
+    inline size_t neighborIndex(ptrdiff_t idx, size_t n, bool useLoop, bool inLoop) const noexcept {
+        if (useLoop && inLoop) {
             const ptrdiff_t ls = static_cast<ptrdiff_t>(loopInfo.loopStart);
             const ptrdiff_t le = static_cast<ptrdiff_t>(loopInfo.loopEnd);
             const ptrdiff_t lLen = std::max<ptrdiff_t>(1, le - ls);
@@ -226,11 +227,8 @@ private:
                 return static_cast<size_t>(ls + ((idx - ls) % lLen));
             }
             if (idx < ls) {
-                // Wrap cleanly to the loop tail so cubic Hermite stays C1-continuous across loop wraps
+                // Wrap cleanly to the loop tail only while playhead is inside the loop
                 return static_cast<size_t>(ls + (((idx - ls) % lLen) + lLen) % lLen);
-            }
-            if (idx < 0) {
-                return static_cast<size_t>(le - 1);
             }
             return static_cast<size_t>(std::clamp<ptrdiff_t>(idx, 0, static_cast<ptrdiff_t>(n) - 1));
         }
