@@ -254,6 +254,7 @@ inline std::vector<ExbVoiceRaw> parsePresetVoices(const uint8_t* body, size_t bo
 
                 if (matchTag(vcid, "E5V1")) {
                     ExbVoiceRaw voice;
+                    int vLoKey = 0, vHiKey = 127, vLoVel = 0, vHiVel = 127;
                     size_t wp = vp + 8;
                     const size_t wEnd = vp + 8 + vsz;
                     while (wp + 8 <= wEnd) {
@@ -262,7 +263,16 @@ inline std::vector<ExbVoiceRaw> parsePresetVoices(const uint8_t* body, size_t bo
                         const size_t wNext = wp + 8 + wsz + (wsz & 1u);
                         if (wp + 8 + wsz > wEnd) break;
 
-                        if (matchTag(wcid, "LIST") && wsz >= 4 && matchTag(body + wp + 8, "E5ZL")) {
+                        if (matchTag(wcid, "LIST") && wsz >= 36 && matchTag(body + wp + 8, "TWL ")) {
+                            // Voice-level key/velocity window (used by JD800 & other 1-zone-per-voice banks)
+                            const uint8_t* wb = body + wp + 8;
+                            vLoKey = std::clamp<int>(wb[16], 0, 127);
+                            vHiKey = std::clamp<int>(wb[19], 0, 127);
+                            vLoVel = std::clamp<int>(wb[32], 0, 127);
+                            vHiVel = std::clamp<int>(wb[35], 0, 127);
+                            if (vLoKey > vHiKey) std::swap(vLoKey, vHiKey);
+                            if (vLoVel > vHiVel) std::swap(vLoVel, vHiVel);
+                        } else if (matchTag(wcid, "LIST") && wsz >= 4 && matchTag(body + wp + 8, "E5ZL")) {
                             size_t zp = wp + 12;
                             const size_t zEnd = wp + 8 + wsz;
                             while (zp + 8 <= zEnd) {
@@ -291,6 +301,15 @@ inline std::vector<ExbVoiceRaw> parsePresetVoices(const uint8_t* body, size_t bo
                             }
                         }
                         wp = wNext;
+                    }
+                    // Apply voice-level TWL window when tighter than zone-level default (0..127)
+                    for (auto& zr : voice.zones) {
+                        zr.loKey = std::max(zr.loKey, vLoKey);
+                        zr.hiKey = std::min(zr.hiKey, vHiKey);
+                        zr.loVel = std::max(zr.loVel, vLoVel);
+                        zr.hiVel = std::min(zr.hiVel, vHiVel);
+                        if (zr.loKey > zr.hiKey) { zr.loKey = vLoKey; zr.hiKey = vHiKey; }
+                        if (zr.loVel > zr.hiVel) { zr.loVel = vLoVel; zr.hiVel = vHiVel; }
                     }
                     if (!voice.zones.empty())
                         voices.push_back(std::move(voice));
@@ -521,8 +540,21 @@ inline bool loadExbPreset(const std::string& exbPath,
     };
     std::map<int, std::shared_ptr<CachedEbl>> cache;
 
-    // Load zones from Voice 0 (primary voice of the preset)
-    const auto& srcZones = chosenVoices[0].zones;
+    // Collect zones across all key-split voices (e.g. JD800: 61 voices x 1 zone each).
+    // For multi-layer presets where multiple voices all span >= 80 keys independently
+    // (e.g. Mini Moog Classic: 4 stacked voices x 85 zones each), keep Voice 0 so we
+    // don't pile duplicate overlapping zones on the same keys.
+    std::vector<exb_detail::ExbZoneRaw> srcZones;
+    bool allMultiZoneStacks = (chosenVoices.size() > 1);
+    for (const auto& v : chosenVoices) {
+        if (v.zones.size() < 4) { allMultiZoneStacks = false; break; }
+    }
+    if (allMultiZoneStacks) {
+        srcZones = chosenVoices[0].zones;
+    } else {
+        for (const auto& v : chosenVoices)
+            srcZones.insert(srcZones.end(), v.zones.begin(), v.zones.end());
+    }
     int loadedCount = 0;
     for (const auto& zr : srcZones) {
         const int sid = static_cast<int>(zr.sampleId);

@@ -458,6 +458,10 @@ void UltraProteusAudioProcessor::loadPrimarySample(const juce::File& file) {
         std::string pName, err;
         if (!up94::loadExbPreset(exbPath, newExbIdx, primaryAutoRemap, loaded, lp, pName, err)) {
             const juce::ScopedLock sl(sampleLock);
+            for (auto& v : voices) v.setPrimaryMultiSample(nullptr);
+            primaryMulti.clear();
+            primarySampleName = "(no matching EBLs)";
+            primarySampleLoop = {};
             primaryExbPresets = std::move(newExbPresets);
             primaryExbPresetIndex = newExbIdx;
             primarySamplePath = newPath;
@@ -529,6 +533,10 @@ void UltraProteusAudioProcessor::loadSecondarySample(const juce::File& file) {
         std::string pName, err;
         if (!up94::loadExbPreset(exbPath, newExbIdx, secondaryAutoRemap, loaded, lp, pName, err)) {
             const juce::ScopedLock sl(sampleLock);
+            for (auto& v : voices) v.setSecondaryMultiSample(nullptr);
+            secondaryMulti.clear();
+            secondarySampleName = "(no matching EBLs)";
+            secondarySampleLoop = {};
             secondaryExbPresets = std::move(newExbPresets);
             secondaryExbPresetIndex = newExbIdx;
             secondarySamplePath = newPath;

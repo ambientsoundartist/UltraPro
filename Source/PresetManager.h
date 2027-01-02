@@ -51,6 +51,10 @@ public:
                     const juce::String& priSamplePath,
                     const juce::String& secSamplePath,
                     bool copyWavsToLibrary,
+                    int priExbPresetIdx = 0,
+                    int secExbPresetIdx = 0,
+                    bool priAutoRemap = false,
+                    bool secAutoRemap = false,
                     juce::String& outStatus) {
         ensureFoldersExist();
         const juce::String cleanName = sanitizeFileName(rawName);
@@ -60,7 +64,9 @@ public:
             if (pathStr.isEmpty()) return {};
             juce::File src(pathStr);
             if (!src.existsAsFile()) return pathStr;
-            if (!copyWavsToLibrary) return src.getFullPathName();
+            // Never copy .exb or .sfz bank files without their companion SamplePool/Samples folders
+            if (!copyWavsToLibrary || src.hasFileExtension(".exb") || src.hasFileExtension(".sfz"))
+                return src.getFullPathName();
 
             juce::File dest = getSamplesDir().getChildFile(src.getFileName());
             if (src != dest) {
@@ -77,6 +83,10 @@ public:
         root->setAttribute("name", cleanName);
         root->setAttribute("priPath", savedPri);
         root->setAttribute("secPath", savedSec);
+        root->setAttribute("priExbPresetIdx", priExbPresetIdx);
+        root->setAttribute("secExbPresetIdx", secExbPresetIdx);
+        root->setAttribute("priAutoRemap", priAutoRemap);
+        root->setAttribute("secAutoRemap", secAutoRemap);
 
         auto state = apvts.copyState();
         if (auto stateXml = state.createXml())
