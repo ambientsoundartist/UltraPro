@@ -194,7 +194,7 @@ UltraProteusAudioProcessorEditor::UltraProteusAudioProcessorEditor(UltraProteusA
     setupSmp(priSmp, "pri");
     setupSmp(secSmp, "sec");
 
-    // v1.2.9 EXB preset selectors & Auto-Tune pitch remap toggles
+    // v1.2.10 EXB preset selectors & Auto-Tune pitch remap toggles
     content.addAndMakeVisible(priExbBox);
     content.addAndMakeVisible(secExbBox);
     content.addAndMakeVisible(priAutoTuneBtn);
@@ -364,11 +364,11 @@ UltraProteusAudioProcessorEditor::UltraProteusAudioProcessorEditor(UltraProteusA
 
     // Lay out all child widgets at fixed base coordinates inside `content`
     tabLayersBtn.setBounds (28,  70, 48, 22);
-    tabVoiceBtn.setBounds  (78,  70, 44, 22);
-    tabCtrlBtn.setBounds   (124, 70, 38, 22);
-    tabLFOsBtn.setBounds   (164, 70, 36, 22);
-    tabFGBtn.setBounds     (202, 70, 30, 22);
-    tabSamplesBtn.setBounds(234, 70, 56, 22);
+    tabSamplesBtn.setBounds(78,  70, 56, 22);
+    tabVoiceBtn.setBounds  (136, 70, 44, 22);
+    tabCtrlBtn.setBounds   (182, 70, 38, 22);
+    tabLFOsBtn.setBounds   (222, 70, 36, 22);
+    tabFGBtn.setBounds     (260, 70, 30, 22);
     tabCordsBtn.setBounds  (292, 70, 48, 22);
     tabFXBtn.setBounds     (342, 70, 28, 22);
     tabScopesBtn.setBounds (372, 70, 48, 22);
@@ -829,7 +829,7 @@ void UltraProteusAudioProcessorEditor::paintFaceplate(juce::Graphics& g) {
     g.drawText("Pro", 98, 20, 62, 32, juce::Justification::centredLeft);
     g.setColour(juce::Colour(0xff9aa1aa));
     g.setFont(juce::FontOptions(9.5f, juce::Font::bold));
-    g.drawText("Z-PLANE v1.2.9  //  OPEN SOURCE", 28, 50, 180, 12, juce::Justification::centredLeft);
+    g.drawText("Z-PLANE v1.2.10  //  OPEN SOURCE", 28, 50, 180, 12, juce::Justification::centredLeft);
 
     // 3. Authentic Recessed 16x2 Backlit Lime-Green LCD in Center of Header
     const int priIdx = static_cast<int>(processor.getAPVTS().getRawParameterValue("priCube")->load());
