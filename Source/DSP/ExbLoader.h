@@ -363,6 +363,165 @@ inline std::vector<ExbPresetInfo> scanExbPresets(const std::string& exbPath) {
     return out;
 }
 
+namespace exb_detail {
+
+inline bool decodeE5S1Chunk(const uint8_t* rawBody,
+                            size_t csz,
+                            std::vector<float>& outL,
+                            std::vector<float>& outR,
+                            double& outSampleRate,
+                            SampleLoopInfo& outLoop,
+                            std::string& outSampleName) {
+    if (csz <= 190) return false;
+    // E5S1 has a 2-byte prefix before header fields & offsets
+    const uint8_t* h = rawBody + 2;
+    const size_t hSize = csz - 2;
+
+    outSampleName = decodeUtf16LE(h + 0x04, 64);
+    const uint32_t startL = readLE32(h + 0x48);
+    const uint32_t startR = readLE32(h + 0x4C);
+    const uint32_t endL   = readLE32(h + 0x50);
+    const uint32_t endR   = readLE32(h + 0x54);
+    const uint32_t lpStL  = readLE32(h + 0x58);
+    const uint32_t lpEndL = readLE32(h + 0x60);
+    const uint32_t sr     = readLE32(h + 0x68);
+    const uint8_t bps     = h[0x73];
+
+    if (sr >= 4000 && sr <= 384000)
+        outSampleRate = static_cast<double>(sr);
+    if ((bps != 4 && bps != 2) || startL >= endL || endL > hSize)
+        return false;
+
+    auto decodeChan = [&](uint32_t sOff, uint32_t eOff, std::vector<float>& dst) {
+        if (sOff >= eOff || eOff > hSize) return false;
+        const size_t bytes = static_cast<size_t>(eOff - sOff);
+        const size_t n = bytes / bps;
+        if (n == 0) return false;
+        dst.resize(n);
+        const uint8_t* ptr = h + sOff;
+        if (bps == 4) {
+            for (size_t i = 0; i < n; ++i) {
+                float v = readLEF32(ptr + i * 4);
+                if (!std::isfinite(v)) v = 0.0f;
+                dst[i] = std::clamp(v, -2.0f, 2.0f);
+            }
+        } else {
+            constexpr float inv = 1.0f / 32768.0f;
+            for (size_t i = 0; i < n; ++i)
+                dst[i] = static_cast<float>(readLE16s(ptr + i * 2)) * inv;
+        }
+        return true;
+    };
+
+    if (!decodeChan(startL, endL, outL))
+        return false;
+
+    // Stereo if R points to a distinct PCM region
+    if (startR != startL && endR > startR && endR <= hSize)
+        decodeChan(startR, endR, outR);
+
+    // Embedded loop bounds (relative to startL, in samples)
+    if (lpStL >= startL && lpEndL > lpStL && lpEndL <= endL) {
+        const int ls = static_cast<int>((lpStL - startL) / bps);
+        const int le = static_cast<int>((lpEndL - startL) / bps);
+        if (le > ls + 4 && le <= static_cast<int>(outL.size())) {
+            outLoop.hasLoop = true;
+            outLoop.loopStart = static_cast<size_t>(ls);
+            outLoop.loopEnd = static_cast<size_t>(le);
+            outLoop.loopType = 0;
+            // Gentle 32-sample linear crossfade at loop end -> loop start for click-free raw playback
+            const int xf = std::min(32, std::min(ls, (le - ls) / 4));
+            if (xf >= 4) {
+                auto xfadeChan = [&](std::vector<float>& ch) {
+                    if (static_cast<int>(ch.size()) < le) return;
+                    for (int i = 0; i < xf; ++i) {
+                        const float alpha = static_cast<float>(i + 1) / static_cast<float>(xf);
+                        const size_t tailIdx = static_cast<size_t>(le - xf + i);
+                        const size_t preIdx  = static_cast<size_t>(ls - xf + i);
+                        ch[tailIdx] = ch[tailIdx] * (1.0f - alpha) + ch[preIdx] * alpha;
+                    }
+                };
+                xfadeChan(outL);
+                if (!outR.empty()) xfadeChan(outR);
+            }
+        }
+    }
+    return true;
+}
+
+struct EblSource {
+    std::filesystem::path path;
+    uint64_t chunkOffset = 0; // offset to 'E5S1' tag inside combined archive
+    uint32_t chunkSize = 0;   // payload size of E5S1 chunk
+    bool isArchive = false;
+};
+
+// If the .ebl file is a combined FORM/E5B0 archive with a TOC2 table (e.g. Sound Central banks
+// like Mo Phatt.ebl), index all embedded E5S1 sample entries without reading the full PCM body.
+inline bool indexCombinedEblArchive(const std::filesystem::path& eblPath,
+                                    std::map<int, EblSource>& outMap) {
+    std::ifstream ifs(eblPath, std::ios::binary);
+    if (!ifs.is_open()) return false;
+    uint8_t hdr[20]{};
+    if (!ifs.read(reinterpret_cast<char*>(hdr), 20)) return false;
+    if (!matchTag(hdr, "FORM") || !matchTag(hdr + 8, "E5B0") || !matchTag(hdr + 12, "TOC2"))
+        return false;
+
+    const uint32_t tocSize = readBE32(hdr + 16);
+    if (tocSize < 78 || tocSize > 16u * 1024u * 1024u)
+        return false;
+
+    std::vector<uint8_t> toc(tocSize);
+    if (!ifs.read(reinterpret_cast<char*>(toc.data()), static_cast<std::streamsize>(tocSize)))
+        return false;
+
+    int added = 0;
+    for (size_t p = 0; p + 78 <= toc.size(); p += 78) {
+        if (!matchTag(toc.data() + p, "E5S1")) continue;
+        const uint32_t sz = readBE32(toc.data() + p + 4);
+        const uint32_t off = readBE32(toc.data() + p + 8);
+        const int sid = static_cast<int>(readBE16(toc.data() + p + 12));
+        if (sid >= 0 && sz > 190) {
+            EblSource src;
+            src.path = eblPath;
+            src.chunkOffset = static_cast<uint64_t>(off);
+            src.chunkSize = sz;
+            src.isArchive = true;
+            outMap[sid] = std::move(src);
+            ++added;
+        }
+    }
+    return added > 0;
+}
+
+inline bool loadEblFromArchive(const EblSource& src,
+                               std::vector<float>& outL,
+                               std::vector<float>& outR,
+                               double& outSampleRate,
+                               SampleLoopInfo& outLoop,
+                               std::string& outSampleName) {
+    outL.clear();
+    outR.clear();
+    outSampleRate = 48000.0;
+    outLoop = SampleLoopInfo{};
+    outSampleName.clear();
+
+    std::ifstream ifs(src.path, std::ios::binary);
+    if (!ifs.is_open()) return false;
+    ifs.seekg(static_cast<std::streamoff>(src.chunkOffset), std::ios::beg);
+    uint8_t chdr[8]{};
+    if (!ifs.read(reinterpret_cast<char*>(chdr), 8)) return false;
+    if (!matchTag(chdr, "E5S1")) return false;
+    const uint32_t actualSz = readBE32(chdr + 4);
+    if (actualSz <= 190 || actualSz > 256u * 1024u * 1024u) return false;
+    std::vector<uint8_t> body(actualSz);
+    if (!ifs.read(reinterpret_cast<char*>(body.data()), static_cast<std::streamsize>(actualSz)))
+        return false;
+    return decodeE5S1Chunk(body.data(), body.size(), outL, outR, outSampleRate, outLoop, outSampleName);
+}
+
+} // namespace exb_detail
+
 // Decode a single Emulator X SamplePool .ebl file (FORM/E5B0 -> E5S1).
 // Supports 32-bit IEEE float (bps=4) and 16-bit signed PCM (bps=2), mono or stereo.
 inline bool loadEblFile(const std::string& eblPath,
@@ -391,81 +550,8 @@ inline bool loadEblFile(const std::string& eblPath,
         if (pos + 8 + csz > data.size()) break;
 
         if (exb_detail::matchTag(cid, "E5S1") && csz > 190) {
-            const uint8_t* rawBody = data.data() + pos + 8;
-            // E5S1 has a 2-byte prefix before header fields & offsets
-            const uint8_t* h = rawBody + 2;
-            const size_t hSize = csz - 2;
-
-            outSampleName = exb_detail::decodeUtf16LE(h + 0x04, 64);
-            const uint32_t startL = exb_detail::readLE32(h + 0x48);
-            const uint32_t startR = exb_detail::readLE32(h + 0x4C);
-            const uint32_t endL   = exb_detail::readLE32(h + 0x50);
-            const uint32_t endR   = exb_detail::readLE32(h + 0x54);
-            const uint32_t lpStL  = exb_detail::readLE32(h + 0x58);
-            const uint32_t lpEndL = exb_detail::readLE32(h + 0x60);
-            const uint32_t sr     = exb_detail::readLE32(h + 0x68);
-            const uint8_t bps     = h[0x73];
-
-            if (sr >= 4000 && sr <= 384000)
-                outSampleRate = static_cast<double>(sr);
-            if ((bps != 4 && bps != 2) || startL >= endL || endL > hSize)
-                return false;
-
-            auto decodeChan = [&](uint32_t sOff, uint32_t eOff, std::vector<float>& dst) {
-                if (sOff >= eOff || eOff > hSize) return false;
-                const size_t bytes = static_cast<size_t>(eOff - sOff);
-                const size_t n = bytes / bps;
-                if (n == 0) return false;
-                dst.resize(n);
-                const uint8_t* ptr = h + sOff;
-                if (bps == 4) {
-                    for (size_t i = 0; i < n; ++i) {
-                        float v = exb_detail::readLEF32(ptr + i * 4);
-                        if (!std::isfinite(v)) v = 0.0f;
-                        dst[i] = std::clamp(v, -2.0f, 2.0f);
-                    }
-                } else {
-                    constexpr float inv = 1.0f / 32768.0f;
-                    for (size_t i = 0; i < n; ++i)
-                        dst[i] = static_cast<float>(exb_detail::readLE16s(ptr + i * 2)) * inv;
-                }
-                return true;
-            };
-
-            if (!decodeChan(startL, endL, outL))
-                return false;
-
-            // Stereo if R points to a distinct PCM region
-            if (startR != startL && endR > startR && endR <= hSize)
-                decodeChan(startR, endR, outR);
-
-            // Embedded loop bounds (relative to startL, in samples)
-            if (lpStL >= startL && lpEndL > lpStL && lpEndL <= endL) {
-                const int ls = static_cast<int>((lpStL - startL) / bps);
-                const int le = static_cast<int>((lpEndL - startL) / bps);
-                if (le > ls + 4 && le <= static_cast<int>(outL.size())) {
-                    outLoop.hasLoop = true;
-                    outLoop.loopStart = static_cast<size_t>(ls);
-                    outLoop.loopEnd = static_cast<size_t>(le);
-                    outLoop.loopType = 0;
-                    // Gentle 32-sample linear crossfade at loop end -> loop start for click-free raw playback
-                    const int xf = std::min(32, std::min(ls, (le - ls) / 4));
-                    if (xf >= 4) {
-                        auto xfadeChan = [&](std::vector<float>& ch) {
-                            if (static_cast<int>(ch.size()) < le) return;
-                            for (int i = 0; i < xf; ++i) {
-                                const float alpha = static_cast<float>(i + 1) / static_cast<float>(xf);
-                                const size_t tailIdx = static_cast<size_t>(le - xf + i);
-                                const size_t preIdx  = static_cast<size_t>(ls - xf + i);
-                                ch[tailIdx] = ch[tailIdx] * (1.0f - alpha) + ch[preIdx] * alpha;
-                            }
-                        };
-                        xfadeChan(outL);
-                        if (!outR.empty()) xfadeChan(outR);
-                    }
-                }
-            }
-            return true;
+            return exb_detail::decodeE5S1Chunk(data.data() + pos + 8, csz,
+                                               outL, outR, outSampleRate, outLoop, outSampleName);
         }
         pos = next;
     }
@@ -495,8 +581,10 @@ inline bool loadExbPreset(const std::string& exbPath,
         return false;
     }
 
-    // Index all .ebl files by their trailing numeric ID (e.g. "Mini MoogSL004.ebl" -> 4)
-    std::map<int, std::filesystem::path> eblMap;
+    // Index all .ebl files inside SamplePool:
+    // - Individual SL###.ebl files indexed by trailing numeric ID
+    // - Combined FORM/E5B0/TOC2 archive .ebl files (e.g. Mo Phatt.ebl) indexed by TOC2 sample ID
+    std::map<int, exb_detail::EblSource> eblMap;
     std::error_code ec;
     for (const auto& entry : std::filesystem::directory_iterator(poolDir, ec)) {
         if (!entry.is_regular_file()) continue;
@@ -505,7 +593,14 @@ inline bool loadExbPreset(const std::string& exbPath,
                        [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
         if (ext == ".ebl") {
             const int idx = exb_detail::extractEblIndex(entry.path());
-            if (idx >= 0) eblMap[idx] = entry.path();
+            if (idx >= 0) {
+                exb_detail::EblSource src;
+                src.path = entry.path();
+                src.isArchive = false;
+                eblMap[idx] = std::move(src);
+            } else {
+                exb_detail::indexCombinedEblArchive(entry.path(), eblMap);
+            }
         }
     }
     if (eblMap.empty()) {
@@ -608,8 +703,12 @@ inline bool loadExbPreset(const std::string& exbPath,
             cached = cIt->second;
         } else {
             auto entry = std::make_shared<CachedEbl>();
-            if (!loadEblFile(mapIt->second.string(), entry->L, entry->R,
-                             entry->sr, entry->loop, entry->name))
+            const bool ok = mapIt->second.isArchive
+                ? exb_detail::loadEblFromArchive(mapIt->second, entry->L, entry->R,
+                                                 entry->sr, entry->loop, entry->name)
+                : loadEblFile(mapIt->second.path.string(), entry->L, entry->R,
+                              entry->sr, entry->loop, entry->name);
+            if (!ok)
                 continue;
             if (autoPitchRemap) {
                 entry->detectedMidi = exb_detail::detectPitchMidi(entry->L, entry->sr);
